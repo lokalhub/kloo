@@ -115,11 +115,12 @@ make install         # prints the version before and after, so a stale
 
 A running TUI keeps the binary it started with — relaunch it to pick up a new one.
 
-kloo talks to an OpenAI-compatible endpoint (default
-`http://127.0.0.1:8080/v1`, model `local` — a placeholder a single-model llama.cpp
-server ignores). Point it at your own with `--endpoint` / `--model` or the
-`KLOO_*` env vars. For a **hosted** provider (OpenRouter, OpenAI, …) also set a
-bearer token:
+kloo talks to an OpenAI-compatible endpoint. There is no built-in server.
+With no profile, a terminal run asks for the endpoint and an optional API key
+and saves them to `~/.kloo/kloo.json`. Pass `--endpoint` / `KLOO_ENDPOINT` to
+skip the question. The model defaults to `local` — a placeholder a single-model
+llama.cpp server ignores. For a **hosted** provider (OpenRouter, OpenAI, …) the
+API key you enter is that bearer token (or set `KLOO_API_KEY`):
 
 ```sh
 export KLOO_API_KEY="$OPENROUTER_API_KEY"   # falls back to OPENAI_API_KEY
@@ -160,7 +161,7 @@ different profile with `/profile <path>`.
 | `--effort` | `medium` | Effort tier (`fast`\|`medium`\|`heavy`) — seeds step/token budgets + churn patience. |
 | `--model` | `local` | Model id your endpoint serves (placeholder `local` for single-model llama.cpp). With `--provider`, the id is sent to that provider's endpoint. Switch it live in the TUI with `/model`. |
 | `--provider` | _(unset)_ | Named provider from the profile's `providers` block — sets the endpoint + key; the model id comes from `--model`. |
-| `--endpoint` | `http://127.0.0.1:8080/v1` | OpenAI-compatible base URL (or supplied by `--provider`). |
+| `--endpoint` | _(none)_ | OpenAI-compatible base URL (or supplied by `--provider`). With no profile and no `KLOO_ENDPOINT`, a terminal run asks and saves `~/.kloo/kloo.json`. |
 | `--mode` | `auto` | Run mode (`auto`\|`manual`). |
 | `--max-steps` | `500` | Max autonomous steps (also seeded by `--effort`: fast 50 · medium 500 · heavy 1000). |
 | `--ctx` | _(auto)_ | The model's context window. kloo sizes it from the endpoint's `/v1/models` catalog at startup (both TUI and headless); set this to pin a value and disable auto-sizing, or for a server that reports no context length (e.g. match your llama.cpp `-c`). |

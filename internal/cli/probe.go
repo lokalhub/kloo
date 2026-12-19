@@ -74,6 +74,10 @@ func newProbeCmd(deps *Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if strings.TrimSpace(cfg.Endpoint) == "" {
+				return errProfileHasNoEndpoint()
+			}
+			useDetectedEndpoint(cmd.Context(), &cfg, deps.Err)
 			res := runProbe(cmd.Context(), cfg)
 			if values.JSON {
 				if err := writeProbeJSON(deps.Out, res); err != nil {

@@ -92,6 +92,13 @@ type Deps struct {
 	Getenv func(string) string
 	Out    io.Writer
 	Err    io.Writer
+	// Interactive reports whether kloo may ask the user a question. Nil means
+	// stdin is a terminal. Tests set it false so a TTY cannot turn a missing
+	// endpoint into a prompt that hangs the suite.
+	Interactive func() bool
+	// PromptSetup reads an endpoint and an optional API key. Nil means the
+	// terminal prompt. Tests inject it.
+	PromptSetup func(in io.Reader, out io.Writer) (endpoint, apiKey string, err error)
 }
 
 func (d *Deps) withDefaults() {
@@ -110,6 +117,19 @@ func (d *Deps) withDefaults() {
 	if d.Err == nil {
 		d.Err = os.Stderr
 	}
+	if d.Interactive == nil {
+		d.Interactive = stdinIsTerminal
+	}
+	if d.PromptSetup == nil {
+		d.PromptSetup = promptSetup
+	}
+}
+
+func (d *Deps) interactive() bool {
+	if d.Interactive == nil {
+		return stdinIsTerminal()
+	}
+	return d.Interactive()
 }
 
 // NewRootCmd builds the kloo root command with the given dependencies.
@@ -369,6 +389,19 @@ func NewRootCmd(deps Deps) *cobra.Command {
 				flags.VerifyTimeout = &flagVerifyTimeout
 			}
 
+			endpointGiven := fs.Changed("endpoint") || strings.TrimSpace(deps.Getenv(config.EnvEndpoint)) != ""
+			providerGiven := fs.Changed("provider") || strings.TrimSpace(deps.Getenv(config.EnvProvider)) != ""
+			written, err := prepareProfile(&deps, cmd.InOrStdin(), flagProfile, endpointGiven, providerGiven, flagBenchmark)
+			if err != nil {
+				if flagBenchmark {
+					return exitError{code: benchmarkExitConfigError, err: err}
+				}
+				return err
+			}
+			if written != "" {
+				flagProfile = written
+			}
+
 			cfg, err := config.Resolve(flags, deps.Getenv, flagProfile)
 			if err != nil {
 				if flagBenchmark {
@@ -376,6 +409,14 @@ func NewRootCmd(deps Deps) *cobra.Command {
 				}
 				return err
 			}
+			if strings.TrimSpace(cfg.Endpoint) == "" {
+				err := errProfileHasNoEndpoint()
+				if flagBenchmark {
+					return exitError{code: benchmarkExitConfigError, err: err}
+				}
+				return err
+			}
+			useDetectedEndpoint(cmd.Context(), &cfg, deps.Err)
 
 			// Fast-advisory-lint knobs (--lint/--no-lint + KLOO_LINT/KLOO_NO_LINT),
 			// threaded into the entry points alongside verifyCmd; resolved to a
@@ -432,7 +473,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.StringVar(&flagEffort, "effort", config.DefaultEffort, "effort tier (fast|medium|heavy) — seeds step/token budgets + churn patience")
 	f.StringVar(&flagModel, "model", config.DefaultModel, "model your endpoint serves (e.g. qwen2.5-coder, gpt-4o); with --provider, a model alias from the profile")
 	f.StringVar(&flagProvider, "provider", "", "named provider from the profile's \"providers\" block (sets endpoint+key; scopes --model alias lookup)")
-	f.StringVar(&flagEndpoint, "endpoint", config.DefaultEndpoint, "OpenAI-compatible base URL")
+	f.StringVar(&flagEndpoint, "endpoint", "", "OpenAI-compatible base URL (a missing /v1 is added when /v1/models is the API; with no profile, a terminal run asks and saves ~/.kloo/kloo.json)")
 	f.StringVar(&flagMode, "mode", config.DefaultMode, "run mode (auto|manual)")
 	f.StringVar(&flagProfile, "profile", "", "path to the profile JSON; when unset kloo searches <workspace>/.kloo, ~/.kloo, ~/.config/kloo, ~/etc and /etc for kloo.json or profiles.json (see kloo doctor)")
 	f.IntVar(&flagMaxSteps, "max-steps", config.DefaultMaxSteps, "max autonomous steps")
@@ -724,7 +765,7 @@ func addConfigFlags(f *pflag.FlagSet, v *configFlagValues) {
 	f.StringVar(&v.Effort, "effort", config.DefaultEffort, "effort tier (fast|medium|heavy) — seeds step/token budgets + churn patience")
 	f.StringVar(&v.Model, "model", config.DefaultModel, "model your endpoint serves (e.g. qwen2.5-coder, gpt-4o); with --provider, a model alias from the profile")
 	f.StringVar(&v.Provider, "provider", "", "named provider from the profile's \"providers\" block (sets endpoint+key; scopes --model alias lookup)")
-	f.StringVar(&v.Endpoint, "endpoint", config.DefaultEndpoint, "OpenAI-compatible base URL")
+	f.StringVar(&v.Endpoint, "endpoint", "", "OpenAI-compatible base URL (no built-in default; with no profile, a terminal run asks and saves ~/.kloo/kloo.json)")
 	f.StringVar(&v.Mode, "mode", config.DefaultMode, "run mode (auto|manual)")
 	f.StringVar(&v.Profile, "profile", "", "path to the profile JSON; when unset kloo searches <workspace>/.kloo, ~/.kloo, ~/.config/kloo, ~/etc and /etc for kloo.json or profiles.json (see kloo doctor)")
 	f.IntVar(&v.MaxSteps, "max-steps", config.DefaultMaxSteps, "max autonomous steps")

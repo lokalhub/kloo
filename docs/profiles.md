@@ -1,9 +1,11 @@
 # kloo profiles
 
-A **profile file** (`profiles.json`) names your endpoints once and tunes per-model
+A **profile file** (`kloo.json` or `profiles.json`) names your endpoints once and tunes per-model
 behaviour, so you don't repeat `--endpoint`/`--model`/`--ctx` on every run. kloo reads
-it from `~/.kloo/profiles.json` (falling back to `~/.config/kloo/profiles.json`), or
-from an explicit `--profile <path>`.
+the first file it finds under `~/.kloo`, `~/.config/kloo`, and the other locations in
+[configuration.md](configuration.md#where-the-profile-is-found), or an explicit
+`--profile <path>`. A terminal run with no profile asks for an endpoint and an
+optional API key and writes `~/.kloo/kloo.json`.
 
 Two independent axes:
 

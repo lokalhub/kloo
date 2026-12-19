@@ -100,7 +100,7 @@ func TestNoMCPFlagAndEnvPrecedence(t *testing.T) {
 				Err: io.Discard,
 			}
 			cmd := NewRootCmd(deps)
-			cmd.SetArgs(append([]string{"--profile", noProfile}, tc.args...))
+			cmd.SetArgs(append([]string{"--profile", noProfile, "--endpoint", "http://example.test/v1"}, tc.args...))
 			if err := cmd.Execute(); err != nil {
 				t.Fatalf("execute: %v", err)
 			}
