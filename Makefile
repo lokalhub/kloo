@@ -6,10 +6,27 @@ CGO_ENABLED ?= 0
 BIN       := bin/kloo
 
 # Version stamp for `make binary` so `kloo --version` reports a real build. Local
-# builds always carry a "-dev" suffix (e.g. "v0.9.2-dev") so they're never mistaken
+# builds always carry a "-dev" suffix (e.g. "v0.37.5-dev") so they're never mistaken
 # for a release — the exact commit/date sit in the parens. Release binaries are
 # stamped by goreleaser with the bare tag (no "-dev").
-VERSION   ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)-dev
+#
+# The number is the next patch after the latest tag when HEAD has moved on or the
+# tree is dirty. Stamping the old tag (v0.37.4-dev) made a new change look like
+# that release. A clean checkout of the tag itself stays <tag>-dev.
+LAST_TAG := $(shell git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)
+TAG_AT   := $(shell git rev-parse -q --verify '$(LAST_TAG)^{commit}' 2>/dev/null)
+HEAD_AT  := $(shell git rev-parse -q HEAD 2>/dev/null)
+DIRTY    := $(shell git status --porcelain 2>/dev/null)
+ifeq ($(TAG_AT),$(HEAD_AT))
+  ifeq ($(strip $(DIRTY)),)
+    NEXT_VER := $(LAST_TAG)
+  else
+    NEXT_VER := $(shell printf '%s\n' '$(LAST_TAG)' | awk -F. '{printf "%s.%s.%d", $$1, $$2, $$3+1}')
+  endif
+else
+  NEXT_VER := $(shell printf '%s\n' '$(LAST_TAG)' | awk -F. '{printf "%s.%s.%d", $$1, $$2, $$3+1}')
+endif
+VERSION   ?= $(NEXT_VER)-dev
 COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE      ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 VPKG      := github.com/lokalhub/kloo/internal/cli

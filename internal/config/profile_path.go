@@ -232,7 +232,7 @@ func aliasNeedsProviderError(alias string, owners []string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "config: --model %q is a model alias, but no --provider was given", alias)
 	b.WriteString("\n  Aliases are defined per provider, so without one kloo would send")
-	fmt.Fprintf(&b, " %q verbatim\n  to the default endpoint (%s) instead of the provider's.\n", alias, DefaultEndpoint)
+	fmt.Fprintf(&b, " %q verbatim\n  with no endpoint of its own, instead of the provider's.\n", alias)
 	switch len(owners) {
 	case 1:
 		fmt.Fprintf(&b, "\n  Add: --provider %s", owners[0])

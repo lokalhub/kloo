@@ -24,7 +24,13 @@ import (
 
 // Default values, used when nothing higher in the precedence chain sets a field.
 const (
-	DefaultEndpoint = "http://127.0.0.1:8080/v1"
+	// DefaultEndpoint is empty on purpose. kloo used to assume a llama.cpp
+	// server at 127.0.0.1:8080, which meant a machine with no profile silently
+	// dialed localhost and retried until the run died. There is no built-in
+	// server. The CLI asks for an endpoint (and an optional API key) when no
+	// profile, flag, or KLOO_ENDPOINT supplies one. Resolve stays
+	// non-interactive and leaves the field empty in that case.
+	DefaultEndpoint = ""
 	// DefaultModel is a neutral placeholder, not a real model. A single-model
 	// llama.cpp server ignores the model field (serves whatever's loaded), so
 	// this runs out-of-the-box there; for Ollama / vLLM / OpenAI / OpenRouter,
@@ -1122,12 +1128,13 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	// model: the per-model profile entry and the bundled-defaults table both match
 	// on the id, so an unexpanded alias silently misses both layers.
 	// A model alias with no --provider is almost always a forgotten flag, and
-	// until now it failed in the most confusing way available: the alias stayed
-	// literal, the endpoint fell back to 127.0.0.1:8080, the key stayed unset, and
-	// kloo cheerfully retried five times against a server that was not running.
-	// Real incident: `kloo --profile ~/etc/kloo.json --model glm` (no --provider)
-	// spent 1m26s on "connection refused" while the endpoint that serves glm was
-	// perfectly healthy. Catch it here, where the answer is unambiguous.
+	// until the guard it failed in the most confusing way available: the alias
+	// stayed literal, the endpoint fell back to the built-in (then localhost),
+	// the key stayed unset, and kloo retried against a server that was not
+	// running. Real incident: `kloo --profile ~/etc/kloo.json --model glm`
+	// (no --provider) spent 1m26s on "connection refused" while the endpoint
+	// that serves glm was perfectly healthy. Catch it here, where the answer
+	// is unambiguous.
 	if provider == "" && getenv(EnvEndpoint) == "" && flags.Endpoint == nil {
 		if owners := providersDefiningAlias(profilePath, modelSel); len(owners) > 0 {
 			return Config{}, aliasNeedsProviderError(modelSel, owners)

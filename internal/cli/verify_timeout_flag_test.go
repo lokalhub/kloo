@@ -67,7 +67,7 @@ func TestVerifyTimeoutFlagReachesConfig(t *testing.T) {
 					return nil
 				},
 			})
-			cmd.SetArgs(tc.args)
+			cmd.SetArgs(append([]string{"--endpoint", "http://example.test/v1"}, tc.args...))
 			if err := cmd.Execute(); err != nil {
 				t.Fatalf("execute: %v", err)
 			}

@@ -178,7 +178,7 @@ when you also pass `--provider`:
 $ kloo --profile ~/etc/kloo.json --model glm
 kloo: config: --model "glm" is a model alias, but no --provider was given
   Aliases are defined per provider, so without one kloo would send "glm" verbatim
-  to the default endpoint (http://127.0.0.1:8080/v1) instead of the provider's.
+  with no endpoint of its own, instead of the provider's.
 
   Add: --provider lokalai
 
@@ -225,7 +225,7 @@ churn detection as the primary guard).
 | `--effort` | `medium` | Effort tier (`fast`\|`medium`\|`heavy`) — seeds step/token budgets + churn patience (see table below). |
 | `--model` | `local` | Model id your endpoint serves, used verbatim. `local` is a neutral placeholder — a single-model llama.cpp server ignores it; set a real id for Ollama/OpenAI/OpenRouter. With `--provider`, the provider supplies the endpoint+key while `--model` still names the model (see [providers](#providers--endpointkey)). It can also be changed at runtime with the `/model` command. |
 | `--provider` | _(unset)_ | Named provider from the profile's `providers` block. Selecting one sets the endpoint + bearer key; the model is an independent axis you name with `--model`. |
-| `--endpoint` | `http://127.0.0.1:8080/v1` | OpenAI-compatible base URL. Set directly, or via `--provider` (a provider's `endpoint` wins over this default but loses to an explicit `--endpoint`/`KLOO_ENDPOINT`). |
+| `--endpoint` | _(none)_ | OpenAI-compatible base URL. Set directly, or via `--provider` (a provider's `endpoint` loses to an explicit `--endpoint`/`KLOO_ENDPOINT`). With no profile and no `KLOO_ENDPOINT`, a terminal run asks for the URL and an optional API key and saves `~/.kloo/kloo.json`. A URL that does not already end in `/v1` is checked: when `/models` is not an API and `/v1/models` is, kloo uses the `/v1` form for that run and says so. A URL that already ends in `/v1` is used as given, with no request. The profile file is not rewritten on later runs; `kloo doctor` prints the URL actually used. |
 | `--mode` | `auto` | Run mode (`auto`\|`manual`). |
 | `--max-steps` | `500` | Max autonomous steps. Also seeded by `--effort` (fast 50 · medium 500 · heavy 1000); an explicit `--max-steps` overrides the tier. |
 | `--ctx` | `8000` | The model's context window (`maxContextTokens`). Usually unnecessary now — kloo sizes it from the endpoint catalog — but setting it explicitly pins the value and disables auto-sizing. Match your server's `-c`/`num_ctx` for a local server that serves no catalog. |

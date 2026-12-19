@@ -23,6 +23,11 @@ func runCmd(t *testing.T, deps Deps, args ...string) (out, errOut *bytes.Buffer,
 	if deps.Getenv == nil {
 		deps.Getenv = func(string) string { return "" } // isolate from real env
 	}
+	// A developer running go test from a terminal must not have stdin treated
+	// as a prompt. Cases that exercise setup set Interactive themselves.
+	if deps.Interactive == nil {
+		deps.Interactive = func() bool { return false }
+	}
 	cmd := NewRootCmd(deps)
 	cmd.SetOut(out)
 	cmd.SetErr(errOut)
@@ -105,11 +110,11 @@ func TestDefaultsWhenNoFlags(t *testing.T) {
 		return nil
 	}}
 
-	if _, _, err := runCmd(t, deps, "do a thing"); err != nil {
+	if _, _, err := runCmd(t, deps, "--endpoint", "http://example.test/v1", "do a thing"); err != nil {
 		t.Fatalf("Execute error: %v", err)
 	}
-	if gotCfg.Model != config.DefaultModel || gotCfg.Endpoint != config.DefaultEndpoint {
-		t.Errorf("want defaults, got model=%q endpoint=%q", gotCfg.Model, gotCfg.Endpoint)
+	if gotCfg.Model != config.DefaultModel || gotCfg.Endpoint != "http://example.test/v1" {
+		t.Errorf("want defaults plus the given endpoint, got model=%q endpoint=%q", gotCfg.Model, gotCfg.Endpoint)
 	}
 }
 
@@ -143,7 +148,7 @@ func TestNoArgsLaunchesTUI(t *testing.T) {
 	}
 
 	statusFile := filepath.Join(t.TempDir(), "status.json")
-	if _, _, err := runCmd(t, deps, "--profile", profile, "--no-think", "--json-only", "--status-file", statusFile); err != nil {
+	if _, _, err := runCmd(t, deps, "--profile", profile, "--endpoint", "http://example.test/v1", "--no-think", "--json-only", "--status-file", statusFile); err != nil {
 		t.Fatalf("no-arg invocation should exit 0, got %v", err)
 	}
 	if !launched {
@@ -200,7 +205,7 @@ func TestTaskRoutesToRunHeadless(t *testing.T) {
 	}
 
 	statusFile := filepath.Join(t.TempDir(), "status.json")
-	if _, _, err := runCmd(t, deps, "--no-think", "--json-only", "--status-file", statusFile, "--verify", "npm run build", "--lint", "golangci-lint run", "rework the tabs"); err != nil {
+	if _, _, err := runCmd(t, deps, "--endpoint", "http://example.test/v1", "--no-think", "--json-only", "--status-file", statusFile, "--verify", "npm run build", "--lint", "golangci-lint run", "rework the tabs"); err != nil {
 		t.Fatalf("task should run autonomous loop, got %v", err)
 	}
 	if !ran {
@@ -237,7 +242,7 @@ func TestVerifyRoutingNoDeprecationWarning(t *testing.T) {
 			return nil
 		},
 	}
-	out, errOut, err := runCmd(t, deps, "--verify", "go test ./...", "fix x")
+	out, errOut, err := runCmd(t, deps, "--endpoint", "http://example.test/v1", "--verify", "go test ./...", "fix x")
 	if err != nil {
 		t.Fatalf("--verify task should run loop: %v", err)
 	}
@@ -259,7 +264,7 @@ func TestBenchmarkModeRoutesAndImpliesJSON(t *testing.T) {
 			return nil
 		},
 	}
-	if _, _, err := runCmd(t, deps, "--benchmark", "fix benchmark"); err != nil {
+	if _, _, err := runCmd(t, deps, "--endpoint", "http://example.test/v1", "--benchmark", "fix benchmark"); err != nil {
 		t.Fatalf("--benchmark task should run loop: %v", err)
 	}
 	if gotTask != "fix benchmark" {
@@ -443,6 +448,7 @@ func TestScopeFlagsMapToConfig(t *testing.T) {
 		return nil
 	}}
 	_, _, err := runCmd(t, deps,
+		"--endpoint", "http://example.test/v1",
 		"--allow", "src/**,cmd/**",
 		"--deny", ".env",
 		"--read-only", "tests/**",
@@ -478,7 +484,7 @@ func TestInvalidStopOnRuleFailsResolution(t *testing.T) {
 		called = true
 		return nil
 	}}
-	_, _, err := runCmd(t, deps, "--stop-on", "not-a-rule", "do it")
+	_, _, err := runCmd(t, deps, "--endpoint", "http://example.test/v1", "--stop-on", "not-a-rule", "do it")
 	if err == nil {
 		t.Fatal("expected an error for an invalid --stop-on rule")
 	}

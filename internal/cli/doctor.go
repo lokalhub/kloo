@@ -183,6 +183,7 @@ func newDoctorCmd(deps *Deps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			useDetectedEndpoint(cmd.Context(), &cfg, deps.Err)
 			lopts := lintOptsFrom(cmd.Flags().Changed("lint"), cmd.Flags().Changed("no-lint"), flagLint, flagNoLint, deps.Getenv)
 			diag := buildResolvedConfigDiagnostic(cfg, values.Profile, flagVerify, lopts)
 			if values.JSON {
@@ -420,7 +421,11 @@ func writeDoctorHuman(out io.Writer, diag resolvedConfigDiagnostic) {
 		fmt.Fprintf(out, "provider: %s\n", diag.Provider)
 	}
 	fmt.Fprintf(out, "model: %s\n", diag.Model)
-	fmt.Fprintf(out, "endpoint: %s\n", diag.Endpoint)
+	endpoint := diag.Endpoint
+	if endpoint == "" {
+		endpoint = "unset"
+	}
+	fmt.Fprintf(out, "endpoint: %s\n", endpoint)
 	if diag.APIKey.Set {
 		fmt.Fprintln(out, "api_key: set (redacted)")
 	} else {

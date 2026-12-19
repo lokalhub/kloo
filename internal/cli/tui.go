@@ -250,6 +250,9 @@ func buildReloadProfile(baseFlags config.Flags, getenv func(string) string, clie
 		if err != nil {
 			return tui.RuntimeConfig{}, "", err
 		}
+		if next, changed := llm.NormalizeBase(context.Background(), newCfg.Endpoint, newCfg.APIKey); changed {
+			newCfg.Endpoint = next
+		}
 		rc := tui.RuntimeConfig{
 			Provider:      newCfg.Provider,
 			Endpoint:      newCfg.Endpoint,

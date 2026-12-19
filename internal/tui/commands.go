@@ -10,6 +10,7 @@ import (
 
 	"github.com/lokalhub/kloo/internal/agent"
 	"github.com/lokalhub/kloo/internal/config"
+	"github.com/lokalhub/kloo/internal/llm"
 )
 
 // isSlash reports whether a submitted line is a slash command.
@@ -301,11 +302,15 @@ func (m Model) slashProvider(name string) Model {
 	// find the named provider
 	for _, p := range providers {
 		if p.Name == name {
+			endpoint := p.Endpoint
+			if next, changed := llm.NormalizeBase(context.Background(), p.Endpoint, p.APIKey); changed {
+				endpoint = next
+			}
 			m.runtime.Provider = p.Name
-			m.runtime.Endpoint = p.Endpoint
+			m.runtime.Endpoint = endpoint
 			m.runtime.APIKey = p.APIKey
 			m.status.provider = p.Name
-			return m.appendItem(infoItem{text: fmt.Sprintf("provider: %s (%s)", p.Name, p.Endpoint)})
+			return m.appendItem(infoItem{text: fmt.Sprintf("provider: %s (%s)", p.Name, endpoint)})
 		}
 	}
 	// not found — show options
