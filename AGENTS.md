@@ -42,13 +42,14 @@ actually shipped. Relaunch the TUI to pick up a new binary.
 | `internal/agent` | The autonomous loop and its safety rails (`loop.go` is the spine; `churn.go`, `verify.go`, `budget.go`, `repair.go`, `memory.go`). Delegation lives in `subagent.go`. |
 | `internal/tools` | Agent-facing tools: files, search, `run_command` (+ background), scope enforcement, tool-call dialect parsing. |
 | `internal/edit` | Deterministic SEARCH/REPLACE edit engine. |
-| `internal/llm` | Hand-rolled OpenAI-compatible client: streaming, retries, cold-load. |
+| `internal/llm` | Hand-rolled OpenAI-compatible client: streaming, retries, cold-load. Appends `/chat/completions` to the base it is given. It does not add `/v1` — see the endpoint invariant. |
 | `internal/tui` | Bubble Tea UI: transcript, cards, streaming, brand. |
-| `internal/config` | Runtime resolution: flags → env → profile → defaults. |
+| `internal/config` | Runtime resolution: flags → env (`KLOO_*`) → profile → bundled per-model defaults → built-in defaults. No network I/O. The built-in endpoint is empty. |
+| `internal/tokens` | Entropy-aware token estimates, then corrected against reported `prompt_tokens`. |
 | `internal/repomap` | Workspace → context repo map, under a token budget. |
 | `internal/session` | Persisted conversations in `{workspace}/.kloo/sessions`. |
 | `internal/mcp` | MCP client — the ONLY place MCP protocol knowledge lives. |
-| `internal/cli` | Cobra wiring, headless mode, `probe`/`doctor`/`tokens`. |
+| `internal/cli` | Cobra wiring, headless mode, first-run setup, `probe`/`doctor`/`tokens`/`context`. |
 
 ## Invariants
 
@@ -78,8 +79,16 @@ Most are pinned by tests. Breaking one should fail the build, not a review.
   `prompt_tokens`. Never reintroduce a flat chars/N: it undercounts a lockfile by
   half, and the budget built on it overflows the real window.
 - **Every workspace file read is size-capped.** `read_file` at 5 MiB, the repomap
-  walk at 1 MiB. An uncapped read once OOM-killed kloo at 44 GB next to a models
-  directory. Any new read path gets a cap.
+  walk at 1 MiB per file. An uncapped read once OOM-killed kloo at 44 GB next to a
+  models directory. The per-file cap does not bound the sum — file-count × 1 MiB
+  peaked at 1.55 GB — so the assembled map is also capped at 512 MiB
+  (`repoMapContentBudgetBytes`). Any new read path gets a cap.
+- **The endpoint is not guessed.** The built-in default is empty, not localhost.
+  Resolve does no I/O and does not ask. A terminal run with no flag, env, or
+  profile asks and saves `~/.kloo/kloo.json`. A base that already ends in `/v1`
+  is kept with no request. Otherwise `/v1` is used only when `/models` is not an
+  API and `/v1/models` is (`llm.NormalizeBase`), for that run, without rewriting
+  the profile. Do not probe inside `Client`.
 - **Writes are jailed.** All file access goes through `tools.Workspace`; scope
   policy (`--allow`/`--deny`/`.kloo/scope.yaml`) narrows it further. Never bypass
   it for convenience.
