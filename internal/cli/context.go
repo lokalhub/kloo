@@ -133,7 +133,8 @@ func measureContext(cfg config.Config, task, source string) (contextResult, erro
 	// The same system prompt a run builds, minus the memory-recall section, which
 	// requires an MCP round trip. Noted in the output rather than silently omitted.
 	systemPrompt := SystemPrompt() + scopeSystemPromptSuffix(ws) +
-		agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, quiet)
+		agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, quiet) +
+		skillsInstructions(cwd, cfg, quiet)
 
 	loop := &agent.Loop{
 		Adapter:       adapter,

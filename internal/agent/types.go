@@ -681,6 +681,11 @@ type Report struct {
 	// an observable number rather than an assumed property.
 	TokenRatio float64
 	Elapsed    time.Duration
+	// SkillsLoaded is how many skills the system prompt advertised this run
+	// (0 when none were discovered, or when the run did not go through the CLI
+	// loader). A counter, not a behaviour switch: it separates "no skills on
+	// disk" from "skills present and offered".
+	SkillsLoaded int
 	// Compactions is how many times working memory folded cold turns into the
 	// running summary this run (0 when memory is off or never triggered). The
 	// report/UI print it only when > 0, so the no-compaction output is unchanged.

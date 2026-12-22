@@ -77,7 +77,9 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 	reg, mcpMgr, closeMCP := wireMCP(ctx, cfg, ws, writerLogf(out))
 	defer closeMCP()
 	recall := memoryRecall(ctx, cfg, mcpMgr, cwd, task, writerLogf(out))
-	systemPrompt := SystemPrompt() + scopeSystemPromptSuffix(ws) + agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(out))
+	skillsList, _ := loadSkills(cwd, cfg)
+	systemPrompt := SystemPrompt() + scopeSystemPromptSuffix(ws) + agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(out)) +
+		skillsInstructions(cwd, cfg, writerLogf(out))
 	systemPrompt += memoryRecallSystemSection(recall)
 
 	loop := &agent.Loop{
@@ -101,6 +103,7 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 		Tokens:                  tokenCalibrator(cwd, cfg.Model),
 		Memory:                  agent.NewWorkingMemory(), // working memory on by default (P00); maxContextTokens governs compaction
 		System:                  systemPrompt,
+		SkillsLoaded:            skillsCount(skillsList),
 		StopOn:                  agentStopPolicy(cfg.StopOn),
 		StallRounds:             cfg.ChurnRounds,
 		RepeatNudgeRounds:       cfg.RepeatNudgeRounds,
@@ -518,8 +521,11 @@ type runSummary struct {
 	ElapsedSeconds float64 `json:"elapsed_seconds"`
 	TokensPerSec   float64 `json:"tokens_per_sec"`
 	Compactions    int     `json:"compactions"`
-	Distilled      int     `json:"distilled_entries,omitempty"`
-	DistillFails   int     `json:"distill_failures,omitempty"`
+	// SkillsLoaded is the count of skills advertised in the system prompt; omitted
+	// when zero so a run with no skills emits the same JSON as before.
+	SkillsLoaded int `json:"skills_loaded,omitempty"`
+	Distilled    int `json:"distilled_entries,omitempty"`
+	DistillFails int `json:"distill_failures,omitempty"`
 	// Prompt-cache accounting. Omitted entirely when the provider reports none
 	// (most local servers), so a local run's JSON is byte-identical to before.
 	PromptTokens       int `json:"prompt_tokens,omitempty"`
@@ -601,6 +607,7 @@ func buildRunSummary(cfg config.Config, verifyCmd string, rep *agent.Report, ela
 		s.Steps = rep.Steps
 		s.Tokens = rep.TokensUsed
 		s.Compactions = rep.Compactions
+		s.SkillsLoaded = rep.SkillsLoaded
 		s.Distilled = rep.Distilled
 		s.DistillFails = rep.DistillFailures
 		mem := rep.Memory
