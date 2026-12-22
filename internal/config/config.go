@@ -219,6 +219,10 @@ const (
 	EnvPiCompact         = "KLOO_PI_COMPACT"
 	EnvCompactReserve    = "KLOO_COMPACT_RESERVE_TOKENS"
 	EnvCompactKeepRecent = "KLOO_COMPACT_KEEP_RECENT_TOKENS"
+
+	// EnvSkills is the comma-separated list of explicit skill paths (files or
+	// dirs) — the env rung of --skills / the profile "skills" key.
+	EnvSkills = "KLOO_SKILLS"
 )
 
 // ErrProfileParse wraps a malformed profile JSON file. A *missing* profile file
@@ -378,6 +382,11 @@ type Config struct {
 	// are confined to the workspace jail. This is read-only and load-time only: it
 	// widens AGENTS.md import resolution, never the model's runtime file tools.
 	AllowedImportDirs []string
+	// Skills are explicit skill paths (files or directories) from --skills,
+	// KLOO_SKILLS (comma-separated) or the profile "skills" key. Discovery from
+	// the default locations (~/.kloo/skills, <cwd>/.kloo/skills, .agents/skills)
+	// always runs; these are added on top.
+	Skills []string
 	// AllowedEnv are extra env var NAMES (--allow-env) forwarded from kloo's own
 	// environment into run_command's otherwise least-privilege env — the user-granted
 	// passthrough for a trusted deploy/CI secret (e.g. an admin password or CF token).
@@ -516,6 +525,8 @@ type Flags struct {
 	// AllowedImportDirs (--allowed-dirs) whitelists dirs outside the workspace that
 	// an AGENTS.md `@import` may read from. nil ⇒ not set on the CLI.
 	AllowedImportDirs []string
+	// Skills (--skills) are explicit skill paths. nil ⇒ unset.
+	Skills []string
 	// AllowedEnv (--allow-env) names env vars forwarded into run_command. nil ⇒ unset.
 	AllowedEnv []string
 	// JSONSummary (--json) emits a machine-readable headless result line. nil ⇒ unset.
@@ -1221,6 +1232,11 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	} else {
 		cfg.MCPMaxExposedTools = DefaultMCPMaxExposedTools
 	}
+	if profSkills, err := loadSkillsProfile(profilePath); err != nil {
+		return Config{}, err
+	} else if len(profSkills) > 0 {
+		cfg.Skills = profSkills
+	}
 	if mem, err := loadMemoryConfig(profilePath); err != nil {
 		return Config{}, err
 	} else if mem != nil {
@@ -1325,6 +1341,9 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
 			cfg.CompactKeepRecentTokens = n
 		}
+	}
+	if v := strings.TrimSpace(getenv(EnvSkills)); v != "" {
+		cfg.Skills = splitCSV(v)
 	}
 	// Again no positivity guard: an out-of-range value is how the summary budget is
 	// switched off, so rejecting it would swallow the only way to back it out.
@@ -1470,6 +1489,9 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	}
 	if flags.AllowedEnv != nil { // CLI-only (--allow-env); never from profile
 		cfg.AllowedEnv = flags.AllowedEnv
+	}
+	if flags.Skills != nil { // --skills wins over env and profile
+		cfg.Skills = splitCSV(strings.Join(flags.Skills, ","))
 	}
 	if flags.JSONSummary != nil {
 		cfg.JSONSummary = *flags.JSONSummary
@@ -1631,6 +1653,43 @@ func normalizeStatusCodes(in []int) []int {
 // readProfileFile reads the profile JSON bytes, or returns (nil, path, nil) when
 // the file is absent or no home dir is available (→ defaults, not an error). An
 // unreadable existing file is an error.
+// loadSkillsProfile reads the reserved top-level "skills" key from the profile:
+// an array of paths, or a single comma-separated string. Missing ⇒ nil.
+func loadSkillsProfile(profilePath string) ([]string, error) {
+	data, path, err := readProfileFile(profilePath)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("config: %w %s: %v", ErrProfileParse, path, err)
+	}
+	body, ok := raw["skills"]
+	if !ok {
+		return nil, nil
+	}
+	var list []string
+	if err := json.Unmarshal(body, &list); err == nil {
+		return splitCSV(strings.Join(list, ",")), nil
+	}
+	var one string
+	if err := json.Unmarshal(body, &one); err == nil {
+		return splitCSV(one), nil
+	}
+	return nil, fmt.Errorf("config: %w %s: skills must be a string or array of strings", ErrProfileParse, path)
+}
+
+// splitCSV splits a comma-separated list, trimming blanks and dropping empties.
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func readProfileFile(profilePath string) ([]byte, string, error) {
 	path := profilePath
 	if path == "" {

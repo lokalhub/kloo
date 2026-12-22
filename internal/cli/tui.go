@@ -104,6 +104,7 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// subsequent runs, preserving the launch CLI flags (flags > env > profile).
 	reloadProfile := buildReloadProfile(baseFlags, getenv, clientFactory)
 
+	skillsList, skillDiags := loadSkills(cwd, cfg)
 	loop := &agent.Loop{
 		Client:   client,
 		Adapter:  adapter,
@@ -132,7 +133,9 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		MapPosition:   cfg.MapPosition,
 		Tokens:        tokenCalibrator(cwd, cfg.Model),
 		Memory:        agent.NewWorkingMemory(), // working memory on by default (P00); maxContextTokens governs compaction
-		System:        SystemPrompt() + scopeSystemPromptSuffix(ws) + agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(os.Stderr)),
+		System: SystemPrompt() + scopeSystemPromptSuffix(ws) + agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(os.Stderr)) +
+			loggedSkillsInstructions(cwd, cfg, skillsList, skillDiags, writerLogf(os.Stderr)),
+		SkillsLoaded: skillsCount(skillsList),
 		// Interactive only: answer chit-chat without launching a run. Empty disables
 		// the gate entirely (--no-chat-gate / "noChatGate"), as headless and
 		// subagents already do.
@@ -231,6 +234,8 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		Getenv:        getenv,
 		ReloadProfile: reloadProfile,
 		History:       sess.Transcript, // replay prior turns on resume (empty for a fresh session)
+		Skills:        skillsList,
+		SkillDiags:    skillDiags,
 	})
 	// Sessions are fresh by default, so on exit print the id (only once something
 	// was saved) so the user can pick this conversation back up with --resume.

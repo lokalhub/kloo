@@ -28,7 +28,7 @@ func menuNames(m Model) []string {
 func TestSlashMenuTypingSlashShowsAllCommands(t *testing.T) {
 	m := typeRunes(newSized(), "/")
 	got := menuNames(m)
-	want := []string{"/model", "/models", "/provider", "/profile", "/add", "/mode", "/verbose", "/context", "/rename"}
+	want := []string{"/model", "/models", "/provider", "/profile", "/add", "/mode", "/verbose", "/context", "/skills", "/rename"}
 	if len(got) != len(want) {
 		t.Fatalf("typing / should show all %d commands, got %v", len(want), got)
 	}

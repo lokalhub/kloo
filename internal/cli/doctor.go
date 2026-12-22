@@ -122,10 +122,28 @@ type resolvedConfigDiagnostic struct {
 	// record of anything whatsoever.
 	MemoryGuard            memoryGuardDiagnostic `json:"memory_guard"`
 	AllowedImportDirsCount int                   `json:"allowed_import_dirs_count"`
+	Skills                 skillsDiagnostic      `json:"skills"`
 	AllowedEnvNames        []string              `json:"allowed_env_names"`
 	PatchOnly              bool                  `json:"patch_only"`
 	Scope                  scopeDiagnostic       `json:"scope"`
 	StopOn                 stopOnDiagnostic      `json:"stop_on"`
+}
+
+// skillsDiagnostic reports what skill discovery found from the cwd: the loaded
+// skills (name, source, path, hidden flag), and the non-fatal warnings/collisions.
+// Discovery is the same call a run makes, so doctor shows exactly what the system
+// prompt will advertise — including paths from --skills / KLOO_SKILLS / profile.
+type skillsDiagnostic struct {
+	Loaded   []skillDiagnostic `json:"loaded"`
+	Warnings []string          `json:"warnings,omitempty"`
+}
+
+type skillDiagnostic struct {
+	Name              string `json:"name"`
+	Source            string `json:"source"`
+	Path              string `json:"path"`
+	Hidden            bool   `json:"disable_model_invocation,omitempty"`
+	DescriptionLength int    `json:"description_length"`
 }
 
 // promptCacheDiag reports the configured mode AND what it resolved to. The
@@ -373,6 +391,7 @@ func buildResolvedConfigDiagnostic(cfg config.Config, profilePath, verifyOverrid
 			MapContentBudgetBytes: agent.RepoMapContentBudgetBytes(),
 		},
 		AllowedImportDirsCount: len(cfg.AllowedImportDirs),
+		Skills:                 buildSkillsDiagnostic(cwd, cfg),
 		AllowedEnvNames:        allowedEnv,
 		PatchOnly:              cfg.PatchOnly,
 		Scope:                  scopeDiag,
@@ -526,12 +545,48 @@ func writeDoctorHuman(out io.Writer, diag resolvedConfigDiagnostic) {
 		fmt.Fprintf(out, "map_content_budget: %s of workspace source per map assembly\n", humanBytesCLI(uint64(b)))
 	}
 	fmt.Fprintf(out, "allowed_import_dirs: %d\n", diag.AllowedImportDirsCount)
+	writeSkillsDiagnostic(out, diag.Skills)
 	fmt.Fprintf(out, "allowed_env: %d names=%q\n", len(diag.AllowedEnvNames), diag.AllowedEnvNames)
 	fmt.Fprintf(out, "patch_only: %t\n", diag.PatchOnly)
 	fmt.Fprintf(out, "scope: active=%t allow=%v deny=%v read_only=%v\n",
 		diag.Scope.Active, diag.Scope.Allow, diag.Scope.Deny, diag.Scope.ReadOnly)
 	fmt.Fprintf(out, "stop_on: off_scope_edit=%t read_only_edit=%t repeated_verify=%d\n",
 		diag.StopOn.OffScopeEdit, diag.StopOn.ReadOnlyEdit, diag.StopOn.RepeatedVerify)
+}
+
+// buildSkillsDiagnostic runs the same loader a run does and flattens the result
+// for JSON/human output.
+func buildSkillsDiagnostic(cwd string, cfg config.Config) skillsDiagnostic {
+	loaded, diags := loadSkills(cwd, cfg)
+	d := skillsDiagnostic{}
+	for _, s := range loaded {
+		d.Loaded = append(d.Loaded, skillDiagnostic{
+			Name:              s.Name,
+			Source:            s.Source,
+			Path:              s.FilePath,
+			Hidden:            s.DisableModelInvocation,
+			DescriptionLength: len(s.Description),
+		})
+	}
+	for _, w := range diags {
+		d.Warnings = append(d.Warnings, w.Kind+": "+w.Path+": "+w.Message)
+	}
+	return d
+}
+
+// writeSkillsDiagnostic prints the loaded skills and their warnings, one per line.
+func writeSkillsDiagnostic(out io.Writer, d skillsDiagnostic) {
+	fmt.Fprintf(out, "skills: %d loaded\n", len(d.Loaded))
+	for _, s := range d.Loaded {
+		hidden := ""
+		if s.Hidden {
+			hidden = " [disable-model-invocation]"
+		}
+		fmt.Fprintf(out, "  - %s (%s) %s%s\n", s.Name, s.Source, s.Path, hidden)
+	}
+	for _, w := range d.Warnings {
+		fmt.Fprintf(out, "  warning: %s\n", w)
+	}
 }
 
 func noneDash(s string) string {

@@ -20,6 +20,7 @@ import (
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/llm"
 	"github.com/lokalhub/kloo/internal/session"
+	"github.com/lokalhub/kloo/internal/skills"
 )
 
 // Mode is the permission dial setting (dial.go owns its behaviour). The default
@@ -143,6 +144,13 @@ type Model struct {
 	// runner launches the autonomous loop for a submitted task (wiring, task 09);
 	// nil in unit tests that don't exercise a real run.
 	runner Runner
+
+	// skills are the skills discovered at launch, used by /skills (list) and
+	// /skill:<name> (expand the SKILL.md body into the user message). Loaded once
+	// by the CLI; empty in unit tests that don't exercise skills.
+	skills []skills.Skill
+	// skillDiags are the non-fatal discovery warnings/collisions /skills shows.
+	skillDiags []skills.Diagnostic
 }
 
 // Config seeds the model's initial display state.
@@ -178,6 +186,10 @@ type Config struct {
 	// from the saved session). Rendered above the banner so a resumed session shows
 	// what happened before, not just a one-line notice. Empty for a fresh session.
 	History []session.DisplayItem
+	// Skills / SkillDiags are the discovered skills (and warnings) for /skills and
+	// /skill:<name>. The CLI loads them once at launch; empty ⇒ commands say so.
+	Skills     []skills.Skill
+	SkillDiags []skills.Diagnostic
 }
 
 // New constructs the root model in its idle state.
@@ -237,6 +249,8 @@ func New(cfg Config) Model {
 		runner:      cfg.Runner,
 		modelLister: cfg.ModelList,
 		runtime:     runtime,
+		skills:      cfg.Skills,
+		skillDiags:  cfg.SkillDiags,
 	}
 	m.source = cfg.Source
 	if m.source == nil {

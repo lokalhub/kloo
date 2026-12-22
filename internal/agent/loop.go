@@ -61,6 +61,10 @@ type Loop struct {
 	// the usable window (the pre-split behaviour).
 	CuratorTokens int
 	System        string // system prompt
+	// SkillsLoaded is how many skills were advertised in System as
+	// <available_skills>. Set by the CLI from the loader; the loop only carries it
+	// into Report so an inert skills feature is distinguishable from a working one.
+	SkillsLoaded int
 	// TaskImages are image attachments for THIS run's task message (data URLs), set
 	// by the TUI when the user pastes a screenshot. They ride on the first user
 	// message as proper image content parts, so the working set never re-sends the
@@ -1094,6 +1098,7 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 			CachedPromptTokens: l.cachedPromptTokens,
 			TokenRatio:         l.tokenRatio(),
 			Elapsed:            st.Elapsed,
+			SkillsLoaded:       l.SkillsLoaded,
 			Compactions:        compactions,
 			Distilled:          distilled,
 			DistillFailures:    distillFails,
