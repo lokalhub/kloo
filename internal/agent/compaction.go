@@ -103,6 +103,16 @@ func SetPiCompaction(enabled bool, reserve, keep int) {
 	}
 }
 
+// PiCompactionEnabled reports whether the Pi-style compactor is in force.
+// Exported so `kloo doctor` can show the resolved state — a feature that is
+// on/off by config and invisible in the diagnostic is one users debug by guess.
+func PiCompactionEnabled() bool { return piCompactionOn() }
+
+// PiCompactionReserveTokens / PiCompactionKeepRecentTokens are the thresholds in
+// force (resolved flag/env/default), for `kloo doctor`.
+func PiCompactionReserveTokens() int    { return piReserveTokens() }
+func PiCompactionKeepRecentTokens() int { return piKeepRecentTokens() }
+
 // piReserveTokens / piKeepRecentTokens are the thresholds in force. They are
 // overridable through KLOO_COMPACT_RESERVE_TOKENS and KLOO_COMPACT_KEEP_RECENT_TOKENS
 // so a sweep can move them without a rebuild.
