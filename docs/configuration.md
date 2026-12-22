@@ -260,6 +260,7 @@ churn detection as the primary guard).
 | `--no-mcp` | `false` | Disable all [MCP servers](mcp.md) for this run (overrides `KLOO_MCP` and the profile's `mcpServers`). |
 | `--no-chat-gate` | `false` | Disable the interactive **conversational gate**. The gate is one extra no-tools model call made before each interactive run: it replies `TASK` to hand an actionable message to the agent loop, and anything else is shown to you as the answer with the run stopping at `steps: 0 · ANSWERED`. It keeps a weak model from re-doing finished work on a "thanks". Turn it off when the model classifies your messages badly or you do not want the extra call per message. Profile key: `"noChatGate": true`. Headless runs and subagents never use the gate. |
 | `--allowed-dirs` | _(unset)_ | Directories **outside** the workspace that an `AGENTS.md` [`@import`](#project-instructions-agentsmd) may read from. Repeatable or comma-separated. Read-only and load-time only — it never widens the model's file tools. |
+| `--skills` | _(unset)_ | Extra skill paths — `SKILL.md` files or directories (repeatable/comma-separated) — added on top of the default skill locations (`~/.kloo/skills`, `<cwd>/.kloo/skills`, `.agents/skills`). Each skill's name+description+location goes in the system prompt; the model reads the body on demand. See [skills.md](skills.md). |
 | `--allow-env` | _(unset)_ | Env var **names** to forward from kloo's own environment into `run_command` (repeatable/comma-separated). By default executed commands get a least-privilege env (`PATH/HOME/LANG/…`) so a model-proposed command can't exfiltrate secrets; this is the deliberate, user-granted passthrough for a **trusted deploy/CI step** that needs a specific secret (e.g. `--allow-env CLOUDFLARE_API_TOKEN,ADMIN_PASSWORD`). The value is read from kloo's env at run time — it never appears in the model's prompt or transcript. |
 | `--allow` | _(unset)_ | Glob(s) the model **may edit** (repeatable/comma-separated). See [file scope](#file-scope---allow----deny----read-only). An empty allow set means all in-jail files are editable unless `--deny`/`--read-only` narrows it. **Setting any scope flag disables the model-facing `run_command`.** |
 | `--deny` | _(unset)_ | Glob(s) the model **may not edit** (repeatable/comma-separated). `deny` wins over `--allow`. |
@@ -553,6 +554,7 @@ via `--file`, not both. The command always exits 0; scripts read `fits`.
 | `KLOO_SUBAGENT_MODEL` | Run delegated work on a **different model** than the parent. |
 | `KLOO_SUBAGENT_ENDPOINT` | Endpoint for the routed child (defaults to the parent's). |
 | `KLOO_PI_COMPACT` | `1` to use Pi-style compaction (reserve-token trigger, `keepRecentTokens` cut, structured LLM summary) instead of the structural fold. Off by default — same as `--pi-compact`. |
+| `KLOO_SKILLS` | Comma-separated extra skill paths (same as `--skills`), added on top of the default skill locations. `--skills` overrides it; the profile `skills` key is the lower rung. See [skills.md](skills.md). |
 | `KLOO_COMPACT_RESERVE_TOKENS` | Pi compaction: headroom below the window at which compaction starts (default `16384`). |
 | `KLOO_COMPACT_KEEP_RECENT_TOKENS` | Pi compaction: recent tokens kept verbatim after the cut point (default `20000`). |
 | `KLOO_DISTILL` | `0`/`false`/`no`/`off` to disable the [compaction distiller](#the-compaction-distiller). On by default. |
@@ -1265,6 +1267,10 @@ itself still completes.
 
 ## Project instructions (`AGENTS.md`)
 
+> Looking for **skills** (`SKILL.md`, `/skill:<name>`, `/skills`)? Those are
+> opt-in per task and live in [skills.md](skills.md). `AGENTS.md` is the always-on
+> rulebook; a skill is a procedure the model loads only when the task calls for it.
+
 If your repo has an **`AGENTS.md`** (the open agent-instructions convention), kloo
 loads it into the **system prompt** and applies it **every turn**. Unlike a file you
 `read_file`, the system prompt is never compacted — so `AGENTS.md` content is
@@ -1392,6 +1398,9 @@ Common sections, all optional:
   env/flag layers.
 - **`providers`**, **`mcpServers`**, **`mcp`**, and **`memory`** — reserved
   top-level integration/config blocks, never model names.
+- **`skills`** — a top-level list of extra skill paths (array or comma-separated
+  string), same as `--skills`/`KLOO_SKILLS` but the lowest-precedence rung. See
+  [skills.md](skills.md).
 
 ```jsonc
 {
@@ -1439,6 +1448,7 @@ hooks around task runs:
 
 ```jsonc
 {
+  "skills": ["~/team-skills/pdf-tools", "/opt/skills/deploy"],
   "mcpServers": {
     "memory": {"command": "mempalace-mcp", "expose": ["recall", "store"]}
   },
