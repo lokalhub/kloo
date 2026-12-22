@@ -253,6 +253,14 @@ const (
 	// Counted so an interactive run that needed three rescues is still visible as
 	// one that nearly died, in /verbose and in the JSON.
 	RailWatchedContinue Rail = "watched-continue"
+
+	// RailLengthRecovery: a finish_reason=length turn with no usable content was
+	// recovered instead of ending the run (KLOO_LENGTH_RECOVERY=1). Fired at most
+	// once per run: the failed reply is dropped, the context compacted, and the
+	// step retried with a corrective. Counted separately from the recovery counter
+	// (Report.LengthRecoveries) so a run that needed it is visible in the rails
+	// tally like every other soft rail.
+	RailLengthRecovery Rail = "length-recovery"
 )
 
 // VerifyResult is the REAL signal from running the configured verify command —
@@ -690,6 +698,10 @@ type Report struct {
 	// running summary this run (0 when memory is off or never triggered). The
 	// report/UI print it only when > 0, so the no-compaction output is unchanged.
 	Compactions int
+	// LengthRecoveries is how many recoverable length stops this run recovered from
+	// (KLOO_LENGTH_RECOVERY=1; 0 when the flag is off or never fired). Omitted from
+	// the headless JSON when zero so a clean run's output is byte-identical.
+	LengthRecoveries int
 	// Distilled / DistillFailures mirror MemoryStats: how many summary entries this
 	// run had rewritten into a model-written brief instead of deleted, and how often
 	// that call could not be used.
