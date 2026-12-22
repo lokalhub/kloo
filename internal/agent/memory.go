@@ -791,7 +791,13 @@ func (w *workingMemory) assemblePi(in MemoryInput, task llm.Message, allTail, pi
 		// only the part NOT already covered by the previous summary is new — the
 		// whole prefix is still passed so the model has the conversation, with the
 		// previous summary as the thing to extend.
-		toSummarize := allTail[:cut.Index]
+		//
+		// The TASK is not in allTail (it is pinned separately as the first prompt
+		// message), so it must be prepended here: a summarizer handed only tool
+		// calls cannot say what the goal is and writes "no user request is
+		// present" — measured in a live run, where the first compaction
+		// summarised two tool messages and lost the task entirely.
+		toSummarize := append([]llm.Message{task}, allTail[:cut.Index]...)
 		summary, usage, err := in.Compact(context.Background(), toSummarize, w.piSummary, w.piReadFiles, w.piModifiedFiles)
 		if err == nil && strings.TrimSpace(summary) != "" {
 			body, modelRead, modelModified := piParseFileLists(summary)

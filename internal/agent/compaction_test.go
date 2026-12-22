@@ -208,6 +208,36 @@ func TestPiCompactionRepeatedStartsFromPreviousCut(t *testing.T) {
 	}
 }
 
+// TestPiCompactionSummarizerReceivesTheTask: the task is pinned separately and
+// is NOT part of allTail, so the summarization span must have it prepended.
+// Measured in a live run: without it the summarizer was handed two tool
+// messages and wrote "no user request is present" — the summary lost the goal.
+func TestPiCompactionSummarizerReceivesTheTask(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "1")
+	t.Setenv("KLOO_COMPACT_KEEP_RECENT_TOKENS", "500")
+	t.Setenv("KLOO_COMPACT_RESERVE_TOKENS", "100")
+	var got []llm.Message
+	in := MemoryInput{
+		Task:         "fix the failing test in main.go",
+		Convo:        append([]llm.Message{{Role: llm.RoleUser, Content: "fix the failing test in main.go"}}, piTestTail(200, 100)...),
+		WindowTokens: 8000,
+		Compact: func(_ context.Context, msgs []llm.Message, _ string, _, _ []string) (string, llm.Usage, error) {
+			got = append([]llm.Message(nil), msgs...)
+			return "## Goal\nfix it", llm.Usage{}, nil
+		},
+	}
+	w := NewWorkingMemory()
+	if _, err := w.Assemble(in); err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	if len(got) == 0 {
+		t.Fatal("compactor was never called")
+	}
+	if got[0].Role != llm.RoleUser || got[0].Content != "fix the failing test in main.go" {
+		t.Errorf("summarizer did not receive the task first: first message = %q %q", got[0].Role, got[0].Content)
+	}
+}
+
 // TestPiCompactionFailsOpen: a failed summarization call must not fail the
 // assembly and must leave the previous state (summary/cut) untouched.
 func TestPiCompactionFailsOpen(t *testing.T) {
