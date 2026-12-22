@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -252,6 +253,20 @@ type workingMemory struct {
 	// visible rather than inferred.
 	distilled       int
 	distillFailures int
+
+	// ── Pi-style compaction state (compaction.go) ──────────────────────────────
+	// The Pi compactor keeps ONE structured summary plus a cut boundary into
+	// allTail, and repeats from the previous cut. piFolded is that boundary (how
+	// many of allTail's messages are summarized), piSummary is the summary text,
+	// and piReadFiles / piModifiedFiles are the cumulative file lists carried
+	// across repeated compactions.
+	piFolded        int
+	piSummary       string
+	piReadFiles     []string
+	piModifiedFiles []string
+	// piUsage is the cumulative usage of the summarization calls this run made,
+	// so session totals include compaction work the way Pi's do.
+	piUsage llm.Usage
 }
 
 // summaryPlaceholder is the one line that stands in for collapsed entries. It
@@ -573,6 +588,14 @@ func (w *workingMemory) Assemble(in MemoryInput) ([]llm.Message, error) {
 	}
 	pinTokens := tokensOfWith(pinMsgs, in.estimate)
 
+	// Pi-style compaction (compaction.go), opt-in via KLOO_PI_COMPACT=1. It runs
+	// BEFORE the structural fast path because it has its own trigger (the Pi
+	// reserve-token threshold) and its own manual override; the fast path below
+	// is the structural path's "don't get in the way" shortcut.
+	if piCompactionOn() && in.Compact != nil {
+		return w.assemblePi(in, task, allTail, pinMsgs, window, hotBudget)
+	}
+
 	// No-compaction fast path: if the whole transcript projects under the soft
 	// trigger (or the window is unbounded), keep everything verbatim — the
 	// manager steps aside (overview §1: don't get in the way when there's room).
@@ -704,6 +727,139 @@ func (w *workingMemory) Assemble(in MemoryInput) ([]llm.Message, error) {
 		Compactions:     w.compactions,
 		SummaryTokens:   summaryTokens(entries, in.estimate),
 		DroppedTurns:    w.folded, // messages folded into the summary so far (monotonic)
+		TrimmedTail:     tailTrimmed,
+		MapBudget:       in.MapBudget,
+		HotBudget:       hotBudget,
+		Distilled:       w.distilled,
+		DistillFailures: w.distillFailures,
+	}
+	return out, nil
+}
+
+// assemblePi is the Pi-style compaction path (compaction.go): the projected
+// prompt crossed the Pi threshold (contextTokens > contextWindow - reserveTokens)
+// or the user asked for a manual compaction. It summarizes everything before the
+// cut point with ONE structured LLM call, keeps the tail after the cut verbatim,
+// and then sheds anything that still exceeds the hard window in the same fixed
+// order the structural path uses.
+//
+// Unlike the structural fold, the cut is NOT advanced on every turn once the
+// trigger is crossed: a repeat compaction only happens when the kept tail itself
+// grows past keepRecentTokens again (the Pi rule), so a long run costs one
+// summarization call per ~keepRecentTokens of new conversation rather than one
+// per turn.
+func (w *workingMemory) assemblePi(in MemoryInput, task llm.Message, allTail, pinMsgs []llm.Message, window, hotBudget int) ([]llm.Message, error) {
+	// The Pi threshold: contextTokens > contextWindow - reserveTokens. The
+	// prompt budget the loop assembled against is `window` (usableWindow), and
+	// reserveTokens is the completion/schema headroom below it.
+	reserve := piReserveTokens()
+	keep := piKeepRecentTokens()
+	projected := in.SystemTokens + in.estimate(in.Task) + tokensOfWith(pinMsgs, in.estimate) + tokensOfWith(allTail, in.estimate)
+
+	needCompact := in.ManualCompact || piShouldCompact(projected, window, reserve)
+	// A repeat compaction also fires when the kept tail has grown past
+	// keepRecentTokens since the last cut, even if the total projection is under
+	// the trigger — otherwise a long tail that fit under the reserve would never
+	// be re-summarized.
+	if !needCompact && w.piSummary != "" {
+		folded := w.piFolded
+		if folded > len(allTail) {
+			folded = len(allTail)
+		}
+		keptTailTokens := tokensOfWith(allTail[folded:], in.estimate)
+		if keptTailTokens > keep {
+			needCompact = true
+		}
+	}
+
+	if needCompact {
+		// The cut walk is over allTail, and the summary covers everything before
+		// the cut. On a repeat, the previous cut (w.piFolded) is where the new
+		// summary starts FROM — messages that survived the earlier compaction are
+		// included in the next summarization pass as well, which is Pi's
+		// "repeated compaction starts at the previous kept boundary" rule.
+		cut := piFindCutPoint(allTail, keep, in.estimate)
+		// Never cut BEFORE the previous boundary: that would re-summarize the
+		// same prefix and lose nothing but cost a call. On a repeat the new cut
+		// must be at least w.piFolded, and the summarized slice starts at 0 (the
+		// previous summary already covers 0..piFolded, and passing it as
+		// previousSummary lets the model extend rather than repeat).
+		if w.piSummary != "" && cut.Index < w.piFolded {
+			cut.Index = w.piFolded
+		}
+		// The new span to summarize is everything before the cut, but on a repeat
+		// only the part NOT already covered by the previous summary is new — the
+		// whole prefix is still passed so the model has the conversation, with the
+		// previous summary as the thing to extend.
+		toSummarize := allTail[:cut.Index]
+		summary, usage, err := in.Compact(context.Background(), toSummarize, w.piSummary, w.piReadFiles, w.piModifiedFiles)
+		if err == nil && strings.TrimSpace(summary) != "" {
+			body, modelRead, modelModified := piParseFileLists(summary)
+			readFiles, modifiedFiles := piExtractFileOps(toSummarize)
+			w.piReadFiles = piMergeUnique(w.piReadFiles, readFiles, modelRead)
+			w.piModifiedFiles = piMergeUnique(w.piModifiedFiles, modifiedFiles, modelModified)
+			w.piSummary = piRenderSummary(body, w.piReadFiles, w.piModifiedFiles)
+			w.piFolded = cut.Index
+			w.compactions++
+			w.piUsage = addUsage(w.piUsage, usage)
+		}
+		// A failed summarization call FAILS OPEN: the previous summary (if any)
+		// stays in place and the tail is whatever it was, exactly as the
+		// structural path leaves the state when its distiller fails.
+	}
+
+	// Never let a stale boundary slice out of range (a reused Loop with a
+	// shorter new transcript — e.g. a fresh task on the same workingMemory).
+	if w.piFolded > len(allTail) {
+		w.piFolded = len(allTail)
+	}
+	tail := allTail[w.piFolded:]
+	var entries []string
+	if w.piSummary != "" {
+		entries = []string{w.piSummary}
+	}
+
+	// From here the shed order is the SAME as the structural path: the hard
+	// ceiling must hold whatever the compactor left. The task and system base
+	// are the floor and never shed.
+	tailTrimmed := false
+	projectedNow := func() int {
+		return in.SystemTokens + tokensOfWith(assemble(task, entries, pinMsgs, tail), in.estimate)
+	}
+	fixedExcept := func(skipSummary bool) int {
+		t := in.SystemTokens + in.estimate(in.Task) + tokensOfWith(tail, in.estimate) + tokensOfWith(pinMsgs, in.estimate)
+		if !skipSummary {
+			t += summaryTokens(entries, in.estimate)
+		}
+		return t
+	}
+	// (2) shrink the summary: one entry, so truncate it head/tail-with-marker.
+	if projectedNow() > window && len(entries) == 1 {
+		avail := window - fixedExcept(true) - in.estimate(summaryPrefix) - ceilSlack
+		if t, _ := truncateToTokens(entries[0], avail); t != "" {
+			entries[0] = t
+		} else {
+			entries = nil
+		}
+	}
+	// (3) shrink the recent tail, oldest turn first.
+	for projectedNow() > window && len(tail) > 0 {
+		tail = tail[1:]
+		tailTrimmed = true
+	}
+	// (4) truncate the trailing pins.
+	for projectedNow() > window && len(pinMsgs) > 0 {
+		pinMsgs = pinMsgs[:len(pinMsgs)-1]
+	}
+
+	out := assemble(task, entries, pinMsgs, tail)
+	w.stats = MemoryStats{
+		PinnedMessages:  len(pinMsgs),
+		PromptTokens:    in.SystemTokens + tokensOfWith(out, in.estimate),
+		WindowTokens:    window,
+		Compactions:     w.compactions,
+		SummaryTokens:   summaryTokens(entries, in.estimate),
+		DroppedTurns:    w.piFolded,
 		TrimmedTail:     tailTrimmed,
 		MapBudget:       in.MapBudget,
 		HotBudget:       hotBudget,

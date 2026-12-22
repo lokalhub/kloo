@@ -201,7 +201,7 @@ const (
 	// EnvVerifyTimeout is the verify gate's ceiling (same as --verify-timeout).
 	EnvVerifyTimeout = "KLOO_VERIFY_TIMEOUT"
 
-	// Distiller (compaction summariser) env knobs. EnvDistill is the long-standing
+	// EnvDistill (compaction summariser) env knobs. EnvDistill is the long-standing
 	// opt-OUT switch read by the agent package; the rest route the pass to a
 	// SECOND model and bound the brief. All four are the env rung of the
 	// "distill" profile block and the --distill-* flags.
@@ -210,6 +210,15 @@ const (
 	EnvDistillModel    = "KLOO_DISTILL_MODEL"
 	EnvDistillEndpoint = "KLOO_DISTILL_ENDPOINT"
 	EnvDistillMaxWords = "KLOO_DISTILL_MAX_WORDS"
+
+	// Pi-style compaction (agent/compaction.go). Opt-IN: KLOO_PI_COMPACT=1 swaps
+	// the structural fold for Pi's reserve-token trigger + structured LLM
+	// summary. The reserve/keep knobs are the Pi settings: reserveTokens is the
+	// headroom below the window at which compaction starts, keepRecentTokens is
+	// the tail kept verbatim.
+	EnvPiCompact         = "KLOO_PI_COMPACT"
+	EnvCompactReserve    = "KLOO_COMPACT_RESERVE_TOKENS"
+	EnvCompactKeepRecent = "KLOO_COMPACT_KEEP_RECENT_TOKENS"
 )
 
 // ErrProfileParse wraps a malformed profile JSON file. A *missing* profile file
@@ -342,6 +351,18 @@ type Config struct {
 	WorkingSetTokens int
 	// SummaryBudgetFrac: the summary's share of the trigger. 0 ⇒ built-in 0.25.
 	SummaryBudgetFrac float64
+	// ── Pi-style compaction (agent/compaction.go) ──────────────────────────────
+	// PiCompact enables Pi's compaction model: an absolute reserve-token trigger
+	// (contextTokens > window - reserveTokens), a keepRecentTokens cut point, and
+	// ONE structured LLM summary. Off by default: the structural fold stays the
+	// default until the Pi model has been measured.
+	PiCompact bool
+	// CompactReserveTokens is Pi's reserveTokens: the headroom below the window
+	// at which compaction starts. 0 ⇒ the agent package default (16384).
+	CompactReserveTokens int
+	// CompactKeepRecentTokens is Pi's keepRecentTokens: the recent tail kept
+	// verbatim. 0 ⇒ the agent package default (20000).
+	CompactKeepRecentTokens int
 	// MCPServers is the parsed mcpServers block (empty map when none configured).
 	// internal/mcp consumes these to dial servers; internal/config never imports
 	// the SDK. Path/env values in command/args/env are already expanded.
@@ -537,6 +558,11 @@ type Flags struct {
 	DistillModel    *string
 	DistillEndpoint *string
 	DistillMaxWords *int
+	// PiCompact / CompactReserveTokens / CompactKeepRecentTokens configure the
+	// Pi-style compactor (agent/compaction.go). nil ⇒ not set on the CLI.
+	PiCompact               *bool
+	CompactReserveTokens    *int
+	CompactKeepRecentTokens *int
 }
 
 // profileEntry is the per-model override shape in the profile JSON file:
@@ -564,6 +590,9 @@ type profileEntry struct {
 	UsableWindowFrac        *float64 `json:"usableWindowFrac,omitempty"`
 	CompactTriggerFrac      *float64 `json:"compactTriggerFrac,omitempty"`
 	WorkingSetTokens        *int     `json:"workingSetTokens,omitempty"`
+	PiCompact               *bool    `json:"piCompact,omitempty"`
+	CompactReserveTokens    *int     `json:"compactReserveTokens,omitempty"`
+	CompactKeepRecentTokens *int     `json:"compactKeepRecentTokens,omitempty"`
 	NoThink                 *bool    `json:"noThink,omitempty"`
 	NoChatGate              *bool    `json:"noChatGate,omitempty"`
 	LLMMaxRetries           *int     `json:"llmMaxRetries,omitempty"`
@@ -929,6 +958,15 @@ func applyModelTuning(cfg *Config, e profileEntry) {
 	if e.WorkingSetTokens != nil {
 		cfg.WorkingSetTokens = *e.WorkingSetTokens
 	}
+	if e.PiCompact != nil {
+		cfg.PiCompact = *e.PiCompact
+	}
+	if e.CompactReserveTokens != nil {
+		cfg.CompactReserveTokens = *e.CompactReserveTokens
+	}
+	if e.CompactKeepRecentTokens != nil {
+		cfg.CompactKeepRecentTokens = *e.CompactKeepRecentTokens
+	}
 	if e.CompactTriggerFrac != nil {
 		cfg.CompactTriggerFrac = *e.CompactTriggerFrac
 	}
@@ -1270,6 +1308,24 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 			cfg.WorkingSetTokens = n
 		}
 	}
+	if v := strings.ToLower(strings.TrimSpace(getenv(EnvPiCompact))); v != "" {
+		switch v {
+		case "1", "true", "yes", "on":
+			cfg.PiCompact = true
+		case "0", "false", "no", "off":
+			cfg.PiCompact = false
+		}
+	}
+	if v := getenv(EnvCompactReserve); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			cfg.CompactReserveTokens = n
+		}
+	}
+	if v := getenv(EnvCompactKeepRecent); v != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			cfg.CompactKeepRecentTokens = n
+		}
+	}
 	// Again no positivity guard: an out-of-range value is how the summary budget is
 	// switched off, so rejecting it would swallow the only way to back it out.
 	if v := getenv(EnvSummaryBudgetFrac); v != "" {
@@ -1380,6 +1436,15 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	}
 	if flags.WorkingSetTokens != nil {
 		cfg.WorkingSetTokens = *flags.WorkingSetTokens
+	}
+	if flags.PiCompact != nil {
+		cfg.PiCompact = *flags.PiCompact
+	}
+	if flags.CompactReserveTokens != nil {
+		cfg.CompactReserveTokens = *flags.CompactReserveTokens
+	}
+	if flags.CompactKeepRecentTokens != nil {
+		cfg.CompactKeepRecentTokens = *flags.CompactKeepRecentTokens
 	}
 	if flags.CompactTriggerFrac != nil {
 		cfg.CompactTriggerFrac = *flags.CompactTriggerFrac

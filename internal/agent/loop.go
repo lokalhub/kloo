@@ -153,6 +153,16 @@ type Loop struct {
 	// model, the same seam as NewSubagentClient: the CLI owns the credentials.
 	// nil (or a nil return) ⇒ the run's own client, which is the fail-open path.
 	NewDistillClient func(endpoint, model string) llm.LLMClient
+	// ManualCompact, when true, makes the next prompt assembly run a Pi-style
+	// compaction (compaction.go) even if the projected prompt is under the
+	// trigger. Set by the TUI's /compact command and cleared by the assembly
+	// that consumes it, so one request compacts once.
+	ManualCompact bool
+	// piManualPending is the consumed-once latch for ManualCompact: the TUI sets
+	// ManualCompact, buildPrompt turns it into piManualPending for the ONE
+	// assembly that follows, and Assemble consumes the pending flag. Unexported
+	// so the latch is internal bookkeeping, not another knob.
+	piManualPending bool
 	// subagentDepth is THIS loop's own nesting level, set when a parent builds a
 	// child. Unexported: callers configure the limit, not the position. Without
 	// it a child re-registered the task tool at depth 0 on its own Run and could
@@ -1253,6 +1263,15 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 			// the shrunk one usually does. Does not consume a step — no work happened.
 			if errors.Is(err, errContextShrunk) {
 				l.observeUsage(usage)
+				// Pi-style overflow recovery: with Pi compaction on, an overflow
+				// is repaired by COMPACTING the context and retrying as a fresh
+				// attempt, not just by lowering the window. The window shrink
+				// above still happened (it keeps the request under the server's
+				// limit); the armed compaction then reclaims the context so the
+				// next assembly fits without the abandoned attempt.
+				if piCompactionOn() {
+					l.piManualPending = true
+				}
 				step-- // no work happened; a forced rebuild must not eat the step budget
 				continue
 			}
@@ -2766,6 +2785,8 @@ func (l *Loop) buildPrompt(ctx context.Context, task string, convo []llm.Message
 			Task:            task,
 			TaskImages:      l.TaskImages,
 			Distill:         l.distiller(ctx),
+			Compact:         l.piCompactor(ctx),
+			ManualCompact:   l.consumeManualCompact(),
 			Convo:           convo,
 			History:         l.SessionHistory,
 			LastVerify:      lastVerify,
