@@ -123,6 +123,7 @@ type resolvedConfigDiagnostic struct {
 	MemoryGuard            memoryGuardDiagnostic `json:"memory_guard"`
 	AllowedImportDirsCount int                   `json:"allowed_import_dirs_count"`
 	Skills                 skillsDiagnostic      `json:"skills"`
+	PiCompact              piCompactDiagnostic   `json:"pi_compact"`
 	AllowedEnvNames        []string              `json:"allowed_env_names"`
 	PatchOnly              bool                  `json:"patch_only"`
 	Scope                  scopeDiagnostic       `json:"scope"`
@@ -136,6 +137,15 @@ type resolvedConfigDiagnostic struct {
 type skillsDiagnostic struct {
 	Loaded   []skillDiagnostic `json:"loaded"`
 	Warnings []string          `json:"warnings,omitempty"`
+}
+
+// piCompactDiagnostic reports whether the opt-in Pi-style compactor is in force
+// and the thresholds it resolved to. It is here because the feature is toggled by
+// config/env and a toggled-off feature you cannot see is one you debug by guess.
+type piCompactDiagnostic struct {
+	Enabled          bool `json:"enabled"`
+	ReserveTokens    int  `json:"reserve_tokens"`
+	KeepRecentTokens int  `json:"keep_recent_tokens"`
 }
 
 type skillDiagnostic struct {
@@ -392,9 +402,14 @@ func buildResolvedConfigDiagnostic(cfg config.Config, profilePath, verifyOverrid
 		},
 		AllowedImportDirsCount: len(cfg.AllowedImportDirs),
 		Skills:                 buildSkillsDiagnostic(cwd, cfg),
-		AllowedEnvNames:        allowedEnv,
-		PatchOnly:              cfg.PatchOnly,
-		Scope:                  scopeDiag,
+		PiCompact: piCompactDiagnostic{
+			Enabled:          agent.PiCompactionEnabled(),
+			ReserveTokens:    agent.PiCompactionReserveTokens(),
+			KeepRecentTokens: agent.PiCompactionKeepRecentTokens(),
+		},
+		AllowedEnvNames: allowedEnv,
+		PatchOnly:       cfg.PatchOnly,
+		Scope:           scopeDiag,
 		StopOn: stopOnDiagnostic{
 			OffScopeEdit:   cfg.StopOn.OffScopeEdit,
 			ReadOnlyEdit:   cfg.StopOn.ReadOnlyEdit,
@@ -517,6 +532,12 @@ func writeDoctorHuman(out io.Writer, diag resolvedConfigDiagnostic) {
 	fmt.Fprintf(out, "temperature: %g\n", diag.Temperature)
 	fmt.Fprintf(out, "no_think: %t\n", diag.NoThink)
 	fmt.Fprintf(out, "tool_format: %s\n", diag.ToolFormat)
+	if diag.PiCompact.Enabled {
+		fmt.Fprintf(out, "pi_compact: ON (reserve=%d keep_recent=%d tokens; triggers when projected > usable-reserve)\n",
+			diag.PiCompact.ReserveTokens, diag.PiCompact.KeepRecentTokens)
+	} else {
+		fmt.Fprintf(out, "pi_compact: OFF (structural fold is the default; enable with --pi-compact or KLOO_PI_COMPACT=1)\n")
+	}
 	fmt.Fprintf(out, "prompt_cache: %s (resolved=%s)\n", noneDash(diag.PromptCache.Mode), onOff(diag.PromptCache.Resolved))
 	fmt.Fprintf(out, "verify: %s (source=%s)\n", noneDash(diag.Verify.Command), diag.Verify.Source)
 	fmt.Fprintf(out, "lint: %s (source=%s, advisory=true)\n", noneDash(diag.Lint.Command), diag.Lint.Source)
