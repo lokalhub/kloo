@@ -123,6 +123,18 @@ func (r *LoopRunner) SessionID() string {
 	return r.sess.ID
 }
 
+// RequestCompact arms a Pi-style compaction (agent.Loop.ManualCompact) for the
+// next prompt assembly — the /compact command. It only sets the latch; the
+// compaction itself runs on the next turn's Assemble, so this is cheap and can
+// be called between turns. A run that is not in progress has nothing to compact
+// until the next task, which is why the command tells the user so.
+func (r *LoopRunner) RequestCompact() {
+	if r == nil || r.loop == nil {
+		return
+	}
+	r.loop.ManualCompact = true
+}
+
 // WithStatusWriter attaches an optional completion hook used by the CLI to write
 // the same structured JSON summary as headless runs after visible TUI runs.
 func (r *LoopRunner) WithStatusWriter(fn func(RuntimeConfig, *agent.Report, time.Duration) error) *LoopRunner {

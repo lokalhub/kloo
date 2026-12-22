@@ -528,6 +528,18 @@ type MemoryInput struct {
 	// count would make the ceiling arithmetic quietly wrong. nil ⇒ the package
 	// default (repomap.ApproxTokens).
 	Estimate func(string) int
+	// Compact, when non-nil, runs the Pi-style LLM compaction (compaction.go):
+	// it summarizes a slice of messages with a structured summary request and
+	// returns the summary text plus the token usage of the call. nil ⇒ the Pi
+	// compactor is not available and Assemble stays on the structural path even
+	// when KLOO_PI_COMPACT=1 is set. It is a func rather than a client so the
+	// memory layer stays free of transport concerns and the caller owns the ctx
+	// the summarization call is cancelled with.
+	Compact func(ctx context.Context, msgs []llm.Message, previousSummary string, readFiles, modifiedFiles []string) (summary string, usage llm.Usage, err error)
+	// ManualCompact asks Assemble to run a Pi-style compaction THIS call even if
+	// the projected prompt has not crossed the trigger. It is the `/compact`
+	// command: the user asked for it, so it happens now.
+	ManualCompact bool
 }
 
 // MemoryStats is the last assembly's accounting (for the report / UI / DoD).
