@@ -77,9 +77,9 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 	reg, mcpMgr, closeMCP := wireMCP(ctx, cfg, ws, writerLogf(out))
 	defer closeMCP()
 	recall := memoryRecall(ctx, cfg, mcpMgr, cwd, task, writerLogf(out))
-	skillsList, _ := loadSkills(cwd, cfg)
+	skillsList, skillDiags := loadSkills(cwd, cfg)
 	systemPrompt := SystemPrompt() + scopeSystemPromptSuffix(ws) + agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(out)) +
-		skillsInstructions(cwd, cfg, writerLogf(out))
+		loggedSkillsInstructions(cwd, cfg, skillsList, skillDiags, writerLogf(out))
 	systemPrompt += memoryRecallSystemSection(recall)
 
 	loop := &agent.Loop{

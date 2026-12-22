@@ -16,6 +16,10 @@ import (
 // by the model via read_file is ordinary conversation and may be summarised; that
 // is the intended difference.
 func TestSkillIndexSurvivesCompaction(t *testing.T) {
+	// The structural fold is what this pins; an ambient KLOO_PI_COMPACT=1 in the
+	// developer's shell would switch the trigger to Pi's reserve-token model and
+	// the run would never compact here (same reason compaction_test.go pins it).
+	t.Setenv("KLOO_PI_COMPACT", "")
 	const marker = "<available_skills>"
 	const nFiles = 14
 	root := bigRepo(t, nFiles, 3200)
