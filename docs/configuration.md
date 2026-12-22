@@ -235,6 +235,9 @@ churn detection as the primary guard).
 | `--repeat-abort-rounds` | `0` (⇒ `6`) | Identical consecutive **mutating** tool calls (`edit_file`, `write_file`, `run_command`) before the repetition rail halts the run as churn. `0` ⇒ the built-in default `6`. Read-only calls are exempt — see [the repetition rail](#the-repetition-rail-and-repeated-reads). |
 | `--prompt-cache` | `auto` | Ask the provider to cache the stable prompt prefix: `auto` (on only for a provider known to support it), `on` (force it — the escape hatch for a provider the allowlist does not know yet), `off`. See [prompt caching](#prompt-caching---prompt-cache). `kloo doctor` prints the resolved state. |
 | `--strict-model` | off | Also fail on a single-model endpoint, the one case the default only warns about. |
+| `--pi-compact` | off | Use **Pi-style compaction** instead of the structural fold: a reserve-token trigger (`contextTokens > window - reserve`), a `keepRecentTokens` cut point that never lands on a tool result, and ONE structured LLM summary (Goal / Constraints / Progress / Key Decisions / Next Steps / Critical Context + `<read-files>` / `<modified-files>`). Repeated compactions carry the previous summary and the cumulative file lists forward. Same as `KLOO_PI_COMPACT=1`. |
+| `--compact-reserve-tokens` | `16384` | Pi compaction: headroom below the context window at which compaction starts. |
+| `--compact-keep-recent-tokens` | `20000` | Pi compaction: recent tokens kept verbatim after the cut point. |
 | `--no-distill` | off | Turn the [compaction distiller](#the-compaction-distiller) off: when the running summary overflows, drop the oldest entries instead of asking a model to rewrite them as a brief. |
 | `--distill-provider` | _(unset)_ | Named provider from the profile used for the distiller's own calls. Sets its endpoint + key independently of the run's, which is how you keep compaction off a single-GPU local server. |
 | `--distill-model` | _(unset)_ | Model that writes the compaction brief. A provider alias is expanded like `--model`'s. Unset ⇒ **the run's own model**, which is the shipping default. |
@@ -549,6 +552,9 @@ via `--file`, not both. The command always exits 0; scripts read `fits`.
 | `KLOO_SUBAGENT_STEPS` | Cap a delegated child's steps (`0` ⇒ half the parent's). |
 | `KLOO_SUBAGENT_MODEL` | Run delegated work on a **different model** than the parent. |
 | `KLOO_SUBAGENT_ENDPOINT` | Endpoint for the routed child (defaults to the parent's). |
+| `KLOO_PI_COMPACT` | `1` to use Pi-style compaction (reserve-token trigger, `keepRecentTokens` cut, structured LLM summary) instead of the structural fold. Off by default — same as `--pi-compact`. |
+| `KLOO_COMPACT_RESERVE_TOKENS` | Pi compaction: headroom below the window at which compaction starts (default `16384`). |
+| `KLOO_COMPACT_KEEP_RECENT_TOKENS` | Pi compaction: recent tokens kept verbatim after the cut point (default `20000`). |
 | `KLOO_DISTILL` | `0`/`false`/`no`/`off` to disable the [compaction distiller](#the-compaction-distiller). On by default. |
 | `KLOO_DISTILL_PROVIDER` | Named provider for the distiller's calls (same as `--distill-provider`). |
 | `KLOO_DISTILL_MODEL` | Model that writes the compaction brief (same as `--distill-model`). |
@@ -635,6 +641,9 @@ profile if you want a hard kloo-side cost cap.
 | `promptCache` | `auto` | Prompt-caching mode for this model: `auto`, `on` or `off`. See [prompt caching](#prompt-caching---prompt-cache). |
 | `maxTokens` | `0` (unbounded) | Cumulative prompt+completion tokens per run. `0` ⇒ unbounded — the default; cost is the service's domain, churn/steps/wall-clock guard runaways. |
 | `maxWallClockSeconds` | `3600` | Wall-clock ceiling per run — the final net for a churn-evading loop. `0` ⇒ unbounded. |
+| `piCompact` | `false` | Use Pi-style compaction instead of the structural fold (`--pi-compact`). |
+| `compactReserveTokens` | `16384` | Pi compaction: headroom below the window at which compaction starts (`--compact-reserve-tokens`). |
+| `compactKeepRecentTokens` | `20000` | Pi compaction: recent tokens kept verbatim after the cut (`--compact-keep-recent-tokens`). |
 | `churnRounds` | `3` | Repeated-failure / repeated-edit rounds before the loop halts and reports. |
 | `repeatNudgeRounds` | `0` (⇒ `3`) | Identical consecutive tool calls before the repetition rail nudges. Unset (`0`) means **use the agent package default** `3` — there is no config-level default, which is why `kloo doctor` resolves it before printing. |
 | `repeatAbortRounds` | `0` (⇒ `6`) | Identical consecutive **mutating** tool calls before the repetition rail halts the run as churn. Unset (`0`) ⇒ the agent package default `6`. Read-only calls never reach this threshold. |
@@ -655,7 +664,7 @@ What happens at the thresholds depends on whether the repeated call **mutates**:
 | Repeated call | At `repeatNudgeRounds` (3) | At `repeatAbortRounds` (6) |
 |---|---|---|
 | **Mutating** — `edit_file`, `write_file`, `run_command` | one corrective nudge, then silence | run halts, `failure_code:"repetition_halt"`, churn kind `repeated-call` |
-| **Read-only** — `read_file`, `list_dir`, `read_dir`, `search`, `command_output` | a corrective nudge, re-armed: it fires again at every multiple (3, 6, 9 …) | **nothing — the run continues** |
+| **Read-only** — `read_file`, `list_dir`, `read_dir`, `search`, `command_output`, `view_image`, `web_fetch` | a corrective nudge, re-armed: it fires again at every multiple (3, 6, 9 …) | **nothing — the run continues** |
 
 **This changed after v0.16.7.** A repeated read used to end the run as churn with
 `failure_detail.class: "repeated_read_file"`. A 220-case benchmark found that abort was ending
@@ -708,6 +717,40 @@ recent turns) plus a running summary, and keeps the **entire** prompt under
 
 A task-loop run prints `compactions: N` in its report only when memory compacted
 (`N > 0`); the TUI status line shows a `⟲N` indicator while it happens.
+
+### Pi-style compaction (`--pi-compact`)
+
+`--pi-compact` (or `KLOO_PI_COMPACT=1`) replaces the structural fold above with
+the model [Pi](https://github.com/badlogic/pi-mono) uses for context management.
+It is **opt-in** — the structural fold stays the default.
+
+- **Trigger**: absolute headroom, not a fraction — compaction starts when
+  `contextTokens > contextWindow - reserveTokens` (`--compact-reserve-tokens`,
+  default `16384`).
+- **Cut point**: walk back from the newest turn accumulating tokens until
+  `keepRecentTokens` (`--compact-keep-recent-tokens`, default `20000`). The cut
+  never lands on a tool result, and when it splits a turn the split is recorded
+  so the kept tail still starts with a user message.
+- **Summary**: ONE non-streaming LLM call at temperature 0, prompted for a
+  structured markdown summary — `## Goal`, `## Constraints`, `## Progress`,
+  `## Key Decisions`, `## Next Steps`, `## Critical Context`, plus
+  `<read-files>` / `<modified-files>` lists. The conversation is serialized as
+  labelled text (`[User]:`, `[Assistant]:`, `[Assistant tool calls]:`,
+  `[Tool result]:`, tool output capped at 2000 chars) so the model summarises
+  rather than continues the conversation.
+- **Repeated compaction** starts at the previous kept boundary and passes the
+  previous summary and the cumulative read/modified file lists forward.
+- **Usage accounting**: the summarization call's tokens are counted in the run's
+  token totals.
+- **Manual trigger**: `/compact` in the TUI arms one compaction on the next
+  assembly, even below the threshold.
+- **Overflow recovery**: an endpoint context-overflow (`errContextShrunk`) arms a
+  compaction before the rebuilt request is sent.
+- **Fail open**: a failed summarization call leaves the previous state intact and
+  falls back to the structural shed order.
+
+The two file lists and the summary live in the working memory for the run; the
+structural fold's `compactions: N` counter and `⟲N` indicator still report it.
 
 ### The compaction distiller
 
@@ -1002,7 +1045,7 @@ verify:
 
 | Step | Verify runs? |
 |---|---|
-| `read_file`, `list_dir`, `read_dir`, `search`, `command_output` | no |
+| `read_file`, `list_dir`, `read_dir`, `search`, `command_output`, `view_image`, `web_fetch` | no |
 | `run_command` whose command only inspects (`go test`, `git diff`, `ls`) | no |
 | `edit_file` / `write_file` that APPLIED | yes |
 | `edit_file` / `write_file` that failed to apply | no — nothing changed |
