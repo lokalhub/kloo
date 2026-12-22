@@ -37,6 +37,7 @@ func sentMessages(t *testing.T, srv *llmtest.Server) []struct {
 // is the prompt's prefix, so keeping the volatile map out of it is what lets a
 // provider serve the prefix from cache instead of re-charging for it every turn.
 func TestMapPositionTailKeepsSystemStable(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
 	root := genRepo(t, 14, 12)
 	srv := llmtest.Sequence(t, llmtest.Mock{Body: toolResp(t, 5, tcSpec{"read_file", map[string]any{"path": "file00.go"}})})
 	loop := memLoop(t, srv, root, 2000, NewWorkingMemory())
@@ -71,6 +72,7 @@ func TestMapPositionTailKeepsSystemStable(t *testing.T) {
 // TestMapPositionSystemIsTheLegacyLayout: the escape hatch restores the original
 // shape for an endpoint that rejects a non-leading system message.
 func TestMapPositionSystemIsTheLegacyLayout(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
 	root := genRepo(t, 14, 12)
 	srv := llmtest.Sequence(t, llmtest.Mock{Body: toolResp(t, 5, tcSpec{"read_file", map[string]any{"path": "file00.go"}})})
 	loop := memLoop(t, srv, root, 2000, NewWorkingMemory())

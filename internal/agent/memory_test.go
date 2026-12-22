@@ -366,6 +366,7 @@ func TestMemoryA5LegacyPathByteIdentical(t *testing.T) {
 // ─── A6: Memory!=nil ⇒ shrunk map budget + hot cap (guards the headline bug) ───
 
 func TestMemoryA6MemoryPathBudgets(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
 	root := genRepo(t, 14, 12)
 	const ctxTokens = 2000
 	task := "look at File3Func2DoesSomething"

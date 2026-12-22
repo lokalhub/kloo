@@ -117,6 +117,7 @@ func maxPromptTokens(reqs [][]byte) int {
 // D1 (merge-blocking, offline): memory ON ⇒ the long run COMPLETES (terminal
 // success, not overflow-driven budget-exceeded) and EVERY step's prompt ≤ window.
 func TestMemoryDoDBoundedAndCompletes(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
 	const nFiles = 14
 	root := bigRepo(t, nFiles, 3200)
 	srv := llmtest.Sequence(t, dodScript(t, nFiles)...)

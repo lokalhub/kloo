@@ -21,6 +21,9 @@ import (
 // body were injected as a conversation message instead: compaction would eventually
 // drop it, mid-run, with no signal.
 func TestProjectInstructionsSurviveCompaction(t *testing.T) {
+	// Pin the default (structural) path: an ambient KLOO_PI_COMPACT=1 would
+	// prepend a summarisation request and change what Requests() holds.
+	t.Setenv("KLOO_PI_COMPACT", "")
 	const marker = "NEVER EDIT generated/ BY HAND."
 	const nFiles = 14
 	root := bigRepo(t, nFiles, 3200)

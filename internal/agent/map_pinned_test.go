@@ -62,6 +62,7 @@ func findMap(msgs []struct {
 // distinct bodies and 36.8% of the prompt reusable; pinned it sat at index 1
 // with ONE body and 95.2% reusable, and the median call went 19.10s -> 2.66s.
 func TestMapPinnedIsFixedIndexAndFrozen(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
 	root := genRepo(t, 14, 12)
 	srv := llmtest.Sequence(t,
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"read_file", map[string]any{"path": "file00.go"}})},
