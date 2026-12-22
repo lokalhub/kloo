@@ -370,6 +370,11 @@ func printHeadlessReport(out io.Writer, rep *agent.Report, elapsed time.Duration
 		// byte-identical to pre-P00 (mirrors the optional budget/churn lines).
 		fmt.Fprintf(out, "  compactions: %d\n", rep.Compactions)
 	}
+	if rep.LengthRecoveries > 0 {
+		// Printed only when a recoverable length stop actually fired
+		// (KLOO_LENGTH_RECOVERY=1), so a run without it is byte-identical.
+		fmt.Fprintf(out, "  length recoveries: %d\n", rep.LengthRecoveries)
+	}
 	if rep.Distilled > 0 || rep.DistillFailures > 0 {
 		// What compaction actually did with what it shed: rewritten by the model, or
 		// deleted because the summariser could not be used.
@@ -521,6 +526,9 @@ type runSummary struct {
 	ElapsedSeconds float64 `json:"elapsed_seconds"`
 	TokensPerSec   float64 `json:"tokens_per_sec"`
 	Compactions    int     `json:"compactions"`
+	// LengthRecoveries is how many recoverable length stops (KLOO_LENGTH_RECOVERY)
+	// this run recovered from; omitted when zero so the JSON is unchanged.
+	LengthRecoveries int `json:"length_recoveries,omitempty"`
 	// SkillsLoaded is the count of skills advertised in the system prompt; omitted
 	// when zero so a run with no skills emits the same JSON as before.
 	SkillsLoaded int `json:"skills_loaded,omitempty"`
@@ -607,6 +615,7 @@ func buildRunSummary(cfg config.Config, verifyCmd string, rep *agent.Report, ela
 		s.Steps = rep.Steps
 		s.Tokens = rep.TokensUsed
 		s.Compactions = rep.Compactions
+		s.LengthRecoveries = rep.LengthRecoveries
 		s.SkillsLoaded = rep.SkillsLoaded
 		s.Distilled = rep.Distilled
 		s.DistillFails = rep.DistillFailures

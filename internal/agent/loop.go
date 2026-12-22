@@ -905,6 +905,14 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 		exploreNudges int
 		// emptyTurns counts empty completions this run has already recovered from.
 		emptyTurns int
+		// lengthRecoveryAttempted latches the ONE recoverable length stop per run
+		// (KLOO_LENGTH_RECOVERY). A second length stop is fatal exactly as before,
+		// so a model that cannot produce anything still ends the run. Mirrors
+		// Pi's _overflowRecoveryAttempted.
+		lengthRecoveryAttempted bool
+		// lengthRecoveries counts the length-stop recoveries this run performed
+		// (copied onto Report.LengthRecoveries at finish; at most 1).
+		lengthRecoveries int
 		// Read targets already visited this run. Revisiting one is not new ground.
 		seenTargets  = map[string]bool{}
 		exploreTotal int
@@ -1100,6 +1108,7 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 			Elapsed:            st.Elapsed,
 			SkillsLoaded:       l.SkillsLoaded,
 			Compactions:        compactions,
+			LengthRecoveries:   lengthRecoveries,
 			Distilled:          distilled,
 			DistillFailures:    distillFails,
 			RePrefill:          l.rePrefillStats(),
@@ -1278,6 +1287,31 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 					l.piManualPending = true
 				}
 				step-- // no work happened; a forced rebuild must not eat the step budget
+				continue
+			}
+			// RECOVERABLE LENGTH STOP (KLOO_LENGTH_RECOVERY=1, default off). The model
+			// burned its whole output budget on thinking (finish_reason=length) and
+			// returned nothing usable. Left alone, one thinking blowout ends the run
+			// (runawayThinkingError). Pi treats this as recoverable: omit the failed
+			// attempt, compact, retry the turn once. Bounded to ONE recovery per run,
+			// so a model that cannot produce anything still ends the run exactly as
+			// before, with the original error.
+			if lengthRecovery() && !lengthRecoveryAttempted && errors.Is(err, ErrNoUsableContent) && msg.FinishReason == "length" {
+				lengthRecoveryAttempted = true
+				lengthRecoveries++
+				recordRail(RailLengthRecovery)
+				l.observeUsage(usage)
+				// Force a compaction on the next assembly. With Pi compaction on, the
+				// pending latch runs the Pi compactor (same seam as /compact and the
+				// overflow path); otherwise the structural fold runs when the prompt
+				// crosses the window. The compaction is what reclaims the context
+				// pressure that caused the length stop.
+				l.piManualPending = true
+				// The failed assistant reply is DROPPED, not appended: it carries no
+				// usable content and keeping it would make the next request repeat the
+				// same truncated thinking. Append only the corrective.
+				convo = append(convo, lengthRecoveryCorrective())
+				step-- // the retry is not the model's step
 				continue
 			}
 			// EXHAUSTED EMPTY TURNS. The retry classifier already treats an empty
@@ -4173,6 +4207,21 @@ const maxMalformedRecoveries = maxEmptyTurnRecoveries
 // (KLOO_EMPTY_TURN_RECOVERY=1) rather than fatal.
 func emptyTurnRecovery() bool { return envOnDefault("KLOO_EMPTY_TURN_RECOVERY") }
 
+// lengthRecovery reports whether a length stop with no usable content is
+// RECOVERED (drop the failed reply, compact, retry once) instead of ending the
+// run (KLOO_LENGTH_RECOVERY=1). Off by default: every path stays byte-identical
+// until the counter says whether it helps.
+func lengthRecovery() bool { return envOnAgent("KLOO_LENGTH_RECOVERY") }
+
+// lengthRecoveryCorrective is the one-shot nudge after a recoverable length stop.
+// The failed assistant reply has been dropped and the context compacted, so the
+// model sees the task plus this instruction — it must continue from where it was
+// and emit a tool call rather than re-thinking the whole problem from scratch.
+func lengthRecoveryCorrective() llm.Message {
+	return llm.Message{Role: llm.RoleUser, Content: "Your previous reply was cut off at the output limit before it produced any usable content. " +
+		"Continue from where you were and emit your next tool call now. Do not restart the task from the beginning."}
+}
+
 // noOpSigBan reports whether an edit signature proven to be a no-op is REFUSED on
 // every later attempt (KLOO_NOOP_SIG_BAN=1). The constraining twin of
 // KLOO_NOOP_EDIT_REFUSE, which only tells the model the edit did nothing and
@@ -4741,6 +4790,31 @@ func (l *Loop) complete(ctx context.Context, req llm.ChatRequest) (llm.ChatRespo
 			}
 			return resp, errContextShrunk
 		}
+		// SILENT CONTEXT OVERFLOW (MiMo-style): the endpoint accepts the request
+		// and reports finish_reason=length with ZERO output because the prompt
+		// filled the window — no server-reported overflow error, so the branch
+		// above never fires. Pi's isContextOverflow Case 3 treats exactly this
+		// shape as an overflow: length stop, nothing generated, prompt usage at
+		// or near the window. Shrink and rebuild via the same errContextShrunk
+		// path (and the same once-per-call + bounded-per-run limits) instead of
+		// handing a zero-output turn to runawayThinkingError.
+		if err == nil && !shrunk && lengthRecovery() && l.ctxShrinks < maxContextShrinks &&
+			silentContextOverflow(resp, l.ContextTokens) {
+			shrunk = true
+			l.ctxShrinks++
+			before := l.ContextTokens
+			next := before * 4 / 5
+			if min := 8000; next < min {
+				next = min
+			}
+			l.ContextTokens = next
+			if l.OnRetry != nil {
+				l.OnRetry(attempt, attempts-1, fmt.Errorf(
+					"length stop with zero output at a full window (silent overflow); shrinking %d -> %d and rebuilding",
+					before, l.ContextTokens), 0)
+			}
+			return resp, errContextShrunk
+		}
 		// A cold start earns more attempts than the normal budget, bounded by wall
 		// time — but only if retrying is enabled at all (LLMRetries 0 still means
 		// "never retry").
@@ -4957,6 +5031,48 @@ const runawayReasoningChars = 2000
 // ctx 131072, one of kloo's eight losses to grok was a single such turn ending
 // the whole run ("0 reasoning chars but no usable content", finish_reason=length).
 var ErrNoUsableContent = errors.New("model produced no usable content")
+
+// silentContextOverflow reports whether a response is the MiMo-style silent
+// context overflow: a length stop that produced ZERO output (no content, no
+// reasoning, no tool calls) while the prompt usage filled the window. It is a
+// context overflow with no server-reported error — Pi's isContextOverflow
+// Case 3 — so the caller shrinks and rebuilds exactly like a 400 overflow.
+//
+// Deliberately conservative: a length stop with real reasoning or content is a
+// thinking blowout (runawayThinkingError's case), and a length stop at a half-
+// empty window is a model/output-cap problem, not an overflow.
+func silentContextOverflow(resp llm.ChatResponse, window int) bool {
+	if window <= 0 || len(resp.Choices) == 0 {
+		return false
+	}
+	msg := assistantMessage(resp)
+	if msg.FinishReason != "length" {
+		return false
+	}
+	if len(msg.ToolCalls) > 0 {
+		return false
+	}
+	if strings.TrimSpace(msg.RawContent) != "" || strings.TrimSpace(msg.RawReasoningContent) != "" ||
+		strings.TrimSpace(msg.Content) != "" || strings.TrimSpace(msg.ReasoningContent) != "" {
+		return false
+	}
+	// Output must be (near) zero: a length stop that generated a real amount of
+	// text is the output cap being hit, not an overflow.
+	if resp.Usage.CompletionTokens > 8 {
+		return false
+	}
+	// The prompt must have filled the window. Reported prompt usage is
+	// authoritative when present; otherwise fall back to the completion+prompt
+	// total the server reported. No usage at all ⇒ cannot classify.
+	prompt := resp.Usage.PromptTokens
+	if prompt == 0 {
+		prompt = resp.Usage.TotalTokens
+	}
+	if prompt == 0 {
+		return false
+	}
+	return prompt >= window*9/10
+}
 
 // errContextShrunk signals that the prompt overflowed the server's context limit
 // and the window has been reduced to the limit the SERVER reported. The step must
