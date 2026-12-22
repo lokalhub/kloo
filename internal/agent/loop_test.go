@@ -416,6 +416,7 @@ func TestLoopReadonlyRunDoesNotChurn(t *testing.T) {
 // so a follow-up like "what's the issue?" is answerable. Uses the REAL working
 // memory and inspects the captured request body.
 func TestLoopSessionHistoryReachesModel(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
 	srv := llmtest.Sequence(t,
 		llmtest.Mock{Body: proseResp(t, "Done — I renamed the tabs.")},                    // run 1: answers, no tool call
 		llmtest.Mock{Body: proseResp(t, "The build failed because of a missing import.")}, // run 2
