@@ -244,6 +244,7 @@ func buildResolvedConfigDiagnostic(cfg config.Config, profilePath, verifyOverrid
 	// the user would actually get, not the built-in defaults.
 	agent.SetContextFractions(cfg.UsableWindowFrac, cfg.CompactTriggerFrac)
 	agent.SetWorkingSetTokens(cfg.WorkingSetTokens)
+	agent.SetPiCompaction(cfg.PiCompact, cfg.CompactReserveTokens, cfg.CompactKeepRecentTokens)
 	if cfg.SummaryBudgetFrac != 0 {
 		agent.SetSummaryBudgetFrac(cfg.SummaryBudgetFrac)
 	}

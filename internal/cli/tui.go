@@ -25,6 +25,7 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// works in; apply them before anything budgets against the window.
 	agent.SetContextFractions(cfg.UsableWindowFrac, cfg.CompactTriggerFrac)
 	agent.SetWorkingSetTokens(cfg.WorkingSetTokens)
+	agent.SetPiCompaction(cfg.PiCompact, cfg.CompactReserveTokens, cfg.CompactKeepRecentTokens)
 	if cfg.SummaryBudgetFrac != 0 {
 		agent.SetSummaryBudgetFrac(cfg.SummaryBudgetFrac)
 	}

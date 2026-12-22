@@ -170,6 +170,9 @@ func NewRootCmd(deps Deps) *cobra.Command {
 		flagUsableFrac       float64
 		flagTriggerFrac      float64
 		flagWorkingSet       int
+		flagPiCompact        bool
+		flagCompactReserve   int
+		flagCompactKeep      int
 		flagPromptCache      string
 		flagStrictModel      bool
 		flagAllowedDirs      []string
@@ -291,6 +294,15 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			}
 			if fs.Changed("working-set-tokens") {
 				flags.WorkingSetTokens = &flagWorkingSet
+			}
+			if fs.Changed("pi-compact") {
+				flags.PiCompact = &flagPiCompact
+			}
+			if fs.Changed("compact-reserve-tokens") {
+				flags.CompactReserveTokens = &flagCompactReserve
+			}
+			if fs.Changed("compact-keep-recent-tokens") {
+				flags.CompactKeepRecentTokens = &flagCompactKeep
 			}
 			if fs.Changed("prompt-cache") {
 				if !config.IsPromptCacheMode(flagPromptCache) {
@@ -490,6 +502,9 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.Float64Var(&flagUsableFrac, "usable-window-frac", 0, "fraction of --ctx usable as PROMPT, reserving the rest for the completion and tool schemas (0 ⇒ built-in 0.80)")
 	f.Float64Var(&flagTriggerFrac, "compact-trigger-frac", 0, "fraction of the usable window at which compaction STARTS (0 ⇒ built-in 0.70); multiplies with --usable-window-frac")
 	f.IntVar(&flagWorkingSet, "working-set-tokens", 0, "hold the assembled prompt near this many TOKENS regardless of --ctx, by bounding the compaction trigger (0 ⇒ built-in 32768, negative ⇒ disabled: the --compact-trigger-frac fraction alone)")
+	f.BoolVar(&flagPiCompact, "pi-compact", false, "use Pi-style compaction: a reserve-token trigger (contextTokens > window - reserve), a keepRecentTokens cut point, and ONE structured LLM summary (same as KLOO_PI_COMPACT=1)")
+	f.IntVar(&flagCompactReserve, "compact-reserve-tokens", 0, "Pi compaction: headroom below the window at which compaction starts (0 ⇒ built-in 16384)")
+	f.IntVar(&flagCompactKeep, "compact-keep-recent-tokens", 0, "Pi compaction: recent tokens kept verbatim after the cut (0 ⇒ built-in 20000)")
 	f.IntVar(&flagExploreTokenCap, "explore-token-cap", 0, "TOKENS a read-only span may spend before the exploration rail stops the run (0 ⇒ built-in backstop, negative ⇒ disabled) — the window-independent form of --explore-total-cap")
 	f.IntVar(&flagSaturationWindow, "explore-saturation-window", 0, "read-only turns in the sliding window used to detect that reads have stopped covering new ground (0 ⇒ built-in, negative ⇒ disabled)")
 	f.Float64Var(&flagSaturationMin, "explore-saturation-min", 0, "minimum share of that window which must cover NEW ground; below it the run is nudged, then stopped (0 ⇒ built-in)")
@@ -608,6 +623,15 @@ func buildConfigFlagsFromCommand(cmd *cobra.Command, values configFlagValues) (c
 	}
 	if fs.Changed("working-set-tokens") {
 		flags.WorkingSetTokens = &values.WorkingSetTokens
+	}
+	if fs.Changed("pi-compact") {
+		flags.PiCompact = &values.PiCompact
+	}
+	if fs.Changed("compact-reserve-tokens") {
+		flags.CompactReserveTokens = &values.CompactReserveTokens
+	}
+	if fs.Changed("compact-keep-recent-tokens") {
+		flags.CompactKeepRecentTokens = &values.CompactKeepRecent
 	}
 	if fs.Changed("prompt-cache") {
 		if !config.IsPromptCacheMode(values.PromptCache) {
@@ -731,6 +755,9 @@ type configFlagValues struct {
 	UsableWindowFrac     float64
 	CompactTriggerFrac   float64
 	WorkingSetTokens     int
+	PiCompact            bool
+	CompactReserveTokens int
+	CompactKeepRecent    int
 	PromptCache          string
 	StrictModel          bool
 	NoDistill            bool
@@ -781,6 +808,9 @@ func addConfigFlags(f *pflag.FlagSet, v *configFlagValues) {
 	f.Float64Var(&v.UsableWindowFrac, "usable-window-frac", 0, "fraction of --ctx usable as PROMPT (0 ⇒ built-in 0.80)")
 	f.Float64Var(&v.CompactTriggerFrac, "compact-trigger-frac", 0, "fraction of the usable window at which compaction starts (0 ⇒ built-in 0.70)")
 	f.IntVar(&v.WorkingSetTokens, "working-set-tokens", 0, "hold the assembled prompt near this many TOKENS regardless of --ctx, by bounding the compaction trigger (0 ⇒ built-in 32768, negative ⇒ disabled: the --compact-trigger-frac fraction alone)")
+	f.BoolVar(&v.PiCompact, "pi-compact", false, "use Pi-style compaction (reserve-token trigger + keepRecentTokens cut + structured LLM summary)")
+	f.IntVar(&v.CompactReserveTokens, "compact-reserve-tokens", 0, "Pi compaction: headroom below the window at which compaction starts (0 ⇒ built-in 16384)")
+	f.IntVar(&v.CompactKeepRecent, "compact-keep-recent-tokens", 0, "Pi compaction: recent tokens kept verbatim after the cut (0 ⇒ built-in 20000)")
 	f.IntVar(&v.ExploreTotalCap, "explore-total-cap", 0, "consecutive read-only turns of ANY kind before the exploration rail stops the run (0 ⇒ built-in default)")
 	f.IntVar(&v.ExploreAbortRounds, "explore-abort-rounds", 0, "read-only turns covering no new ground before the exploration rail stops the run (0 ⇒ built-in default)")
 	f.IntVar(&v.RepeatAbortRounds, "repeat-abort-rounds", 0, "identical consecutive MUTATING tool calls before the repetition rail halts the run as churn (0 ⇒ built-in default)")

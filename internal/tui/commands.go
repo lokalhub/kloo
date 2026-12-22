@@ -117,9 +117,34 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashContext(), nil
 	case "/rename":
 		return m.slashRename(arg), nil
+	case "/compact":
+		return m.slashCompact(), nil
 	default:
 		return m.appendItem(infoItem{text: "unknown command: " + cmd}), nil
 	}
+}
+
+// compactRunner is the optional seam a Runner implements to arm a manual
+// compaction. It is a separate interface rather than a Runner method so test
+// fakes that only care about Start/ContextGauge do not grow a method they never
+// use, and a runner without compaction degrades to a clear message.
+type compactRunner interface{ RequestCompact() }
+
+// slashCompact arms a Pi-style compaction for the next prompt assembly. The
+// compaction itself is the LLM summarization call (agent/compaction.go): this
+// command only sets the latch, so it is instant and never blocks the UI. If the
+// runner does not support it, the message says so rather than silently doing
+// nothing.
+func (m Model) slashCompact() Model {
+	if m.runner == nil {
+		return m.appendItem(infoItem{text: "/compact: no runner attached"})
+	}
+	c, ok := m.runner.(compactRunner)
+	if !ok {
+		return m.appendItem(infoItem{text: "/compact: this runner does not support compaction"})
+	}
+	c.RequestCompact()
+	return m.appendItem(infoItem{text: "compaction armed — the next prompt assembly will summarize the cold prefix"})
 }
 
 // slashContext prints the window-occupancy breakdown for the last assembled prompt
