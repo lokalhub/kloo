@@ -31,6 +31,17 @@ func loadSkills(cwd string, cfg config.Config) ([]skills.Skill, []skills.Diagnos
 // AGENTS.md and before anything volatile, so it stays in the cacheable prefix).
 func skillsInstructions(cwd string, cfg config.Config, logf func(string, ...any)) string {
 	loaded, diags := loadSkills(cwd, cfg)
+	return skillsSection(loaded, diags, logf)
+}
+
+// loggedSkillsInstructions is skillsInstructions for a caller that ALREADY loaded
+// the skills (the TUI hands the same set to the /skills command), so discovery
+// runs once and both views agree.
+func loggedSkillsInstructions(cwd string, cfg config.Config, loaded []skills.Skill, diags []skills.Diagnostic, logf func(string, ...any)) string {
+	return skillsSection(loaded, diags, logf)
+}
+
+func skillsSection(loaded []skills.Skill, diags []skills.Diagnostic, logf func(string, ...any)) string {
 	for _, d := range diags {
 		logIf(logf, "skills: %s: %s", d.Kind, d.Message)
 	}

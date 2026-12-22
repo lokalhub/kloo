@@ -11,6 +11,7 @@ import (
 	"github.com/lokalhub/kloo/internal/agent"
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/llm"
+	"github.com/lokalhub/kloo/internal/skills"
 )
 
 // isSlash reports whether a submitted line is a slash command.
@@ -98,6 +99,15 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		arg = strings.Join(fields[1:], " ")
 	}
 
+	// /skill:<name> [args] — prefix dispatch before the switch, since the command
+	// name is dynamic. The rest of the line (arguments) is preserved verbatim,
+	// including any line breaks, so a multi-line argument reaches the model intact.
+	if strings.HasPrefix(cmd, "/skill:") {
+		name := strings.TrimPrefix(cmd, "/skill:")
+		rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), cmd))
+		return m.slashSkill(name, rest)
+	}
+
 	switch cmd {
 	case "/add":
 		return m.slashAdd(arg), nil
@@ -119,9 +129,48 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashRename(arg), nil
 	case "/compact":
 		return m.slashCompact(), nil
+	case "/skills":
+		return m.slashSkills(), nil
 	default:
 		return m.appendItem(infoItem{text: "unknown command: " + cmd}), nil
 	}
+}
+
+// slashSkill expands /skill:<name> [args] into the skill's <skill ...> block plus
+// args and submits it as an ordinary task (a user message). Unknown names say so
+// and submit nothing — the user typed a command, so silently sending it to the
+// model as prose would just waste a turn on a typo.
+func (m Model) slashSkill(name, args string) (tea.Model, tea.Cmd) {
+	if name == "" {
+		return m.appendItem(infoItem{text: "/skill:<name> needs a skill name — see /skills"}), nil
+	}
+	expanded, ok := skills.Expand(name, args, m.skills)
+	if !ok {
+		return m.appendItem(infoItem{text: "unknown skill: " + name + " (see /skills)"}), nil
+	}
+	return m.submitTask(expanded)
+}
+
+// slashSkills lists the skills loaded at launch: name, description, source and
+// path, plus any discovery warnings/collisions. With none loaded it says where
+// kloo looks, so the user knows where to drop a SKILL.md.
+func (m Model) slashSkills() Model {
+	if len(m.skills) == 0 && len(m.skillDiags) == 0 {
+		return m.appendItem(infoItem{text: "skills: none loaded — add SKILL.md under ~/.kloo/skills, <repo>/.kloo/skills, .agents/skills, or pass --skills <path>"})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "skills: %d loaded\n", len(m.skills))
+	for _, s := range m.skills {
+		hidden := ""
+		if s.DisableModelInvocation {
+			hidden = " [disable-model-invocation]"
+		}
+		fmt.Fprintf(&b, "  %s (%s) — %s\n    %s%s\n", s.Name, s.Source, s.Description, s.FilePath, hidden)
+	}
+	for _, d := range m.skillDiags {
+		fmt.Fprintf(&b, "  warning: %s: %s (%s)\n", d.Kind, d.Message, d.Path)
+	}
+	return m.appendItem(infoItem{text: strings.TrimRight(b.String(), "\n")})
 }
 
 // compactRunner is the optional seam a Runner implements to arm a manual
