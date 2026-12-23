@@ -560,6 +560,12 @@ func (m Model) slashThinking(value string) Model {
 	if m.runtime.NoThinkLocked {
 		return m.appendItem(infoItem{text: "thinking: disabled for this session by --no-think (restart without the flag to change it)"})
 	}
+	// The launch/profile NoThink value is the off baseline: /thinking default
+	// returns to it, and only an explicit level (off/none/low/medium/high)
+	// turns thinking on. A profile's noThink:true sets NoThink without
+	// NoThinkExplicit, so NoThinkLocked is false and it must not be cleared by
+	// anything but a deliberate level.
+	baseline := m.runtime.NoThinkBaseline || m.runtime.NoThinkLocked
 	switch value {
 	case "off", "none":
 		m.runtime.ReasoningEffort = "none"
@@ -569,11 +575,7 @@ func (m Model) slashThinking(value string) Model {
 		m.runtime.NoThink = false
 	case "on", "default", "reset":
 		m.runtime.ReasoningEffort = ""
-		// Back to the launch baseline: a profile's noThink:true (which sets
-		// NoThink without NoThinkExplicit, so NoThinkLocked is false) is the
-		// default thinking is OFF at, and /thinking default must return to it
-		// rather than turning thinking on behind the profile's back.
-		m.runtime.NoThink = m.runtime.NoThinkBaseline
+		m.runtime.NoThink = baseline
 	default:
 		return m.appendItem(infoItem{text: fmt.Sprintf("thinking: invalid level %q (valid: %s, default)", value, strings.Join(thinkingLevels, ", "))})
 	}

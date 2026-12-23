@@ -62,6 +62,27 @@ func TestSlashThinkingReportAndReset(t *testing.T) {
 	}
 }
 
+// /thinking on and /thinking default must NOT clear a launch/profile NoThink:
+// it is the baseline, not an override to discard. (A profile noThink:true sets
+// NoThink without NoThinkExplicit, so NoThinkLocked is false.)
+func TestSlashThinkingDefaultKeepsLaunchNoThink(t *testing.T) {
+	for _, arg := range []string{"/thinking default", "/thinking on", "/thinking reset"} {
+		t.Run(arg, func(t *testing.T) {
+			m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, NoThink: true}), tw, th)
+			m = typeAndEnter(m, arg)
+			if !m.runtime.NoThink {
+				t.Errorf("%s cleared the launch/profile NoThink baseline", arg)
+			}
+			if m.runtime.ReasoningEffort != "" {
+				t.Errorf("%s set ReasoningEffort = %q, want empty", arg, m.runtime.ReasoningEffort)
+			}
+			if m.thinkingLabel() != "off" {
+				t.Errorf("thinkingLabel = %q, want off", m.thinkingLabel())
+			}
+		})
+	}
+}
+
 // A profile noThink:true sets NoThink without NoThinkExplicit, so NoThinkLocked
 // is false: /thinking default must return to that baseline (thinking stays off),
 // not silently turn thinking on behind the profile's back.
