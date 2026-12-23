@@ -282,6 +282,13 @@ func (m Model) renderHeader() string {
 	if m.verbose && s.effort != "" {
 		lead += " · " + s.effort
 	}
+	// The session label (the /rename name when set, else the id) sits beside the
+	// model so a user always knows which conversation they are in — and after
+	// /rename, the name they will pass to --resume. Omitted when empty, so a
+	// session-less launch renders exactly as before.
+	if name := m.sessionLabel(); name != "" {
+		lead += " · " + name
+	}
 
 	// THE DEFAULT HEADER: what kloo is, which model, which permission dial — and the
 	// context field only when it has started to matter. Everything else below is the

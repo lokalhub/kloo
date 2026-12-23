@@ -165,6 +165,12 @@ type Model struct {
 	prompts []prompts.Prompt
 	// promptDiags are the non-fatal discovery warnings/collisions /prompts shows.
 	promptDiags []prompts.Diagnostic
+
+	// sessionName is the label shown in the header for the current session: the
+	// user's /rename name when set, else the session id. Seeded from Config (the
+	// CLI knows the session before the TUI starts) and refreshed by /rename. "" in
+	// unit tests that don't exercise sessions, so the header is unchanged.
+	sessionName string
 }
 
 // Config seeds the model's initial display state.
@@ -208,6 +214,9 @@ type Config struct {
 	// for the /<name> slash commands and the slash menu. Empty ⇒ no templates.
 	Prompts     []prompts.Prompt
 	PromptDiags []prompts.Diagnostic
+	// SessionName is the label for the current session (the /rename name when set,
+	// else the id) shown in the header. Empty ⇒ the header shows no session label.
+	SessionName string
 }
 
 // New constructs the root model in its idle state.
@@ -271,6 +280,7 @@ func New(cfg Config) Model {
 		skillDiags:  cfg.SkillDiags,
 		prompts:     cfg.Prompts,
 		promptDiags: cfg.PromptDiags,
+		sessionName: cfg.SessionName,
 	}
 	m.source = cfg.Source
 	if m.source == nil {

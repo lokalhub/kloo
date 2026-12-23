@@ -288,36 +288,55 @@ func (m Model) slashContext() Model {
 	return m.appendItem(infoItem{text: renderContextGauge(g)})
 }
 
-// slashRename gives the current session a stable, human-chosen name. The id is
-// what --resume takes, so a name like "kloo-lokal" lets a RESTARTED session pick
-// the same conversation back up — the clock-minted id it replaces is only known
-// from the exit hint, and a restart loses it.
+// slashRename gives the current session a user-facing name. The name is what
+// `kloo --resume <name>` and the session list show, so a name like "kloo-lokal"
+// lets a RESTARTED session pick the same conversation back up without knowing
+// the clock-minted id from the exit hint.
 //
 // The name is validated by the runner/store (letters, digits, '-' and '_'), and a
-// rejected or colliding name leaves the OLD id in effect: a typo must never cost
+// rejected or colliding name leaves the OLD name in effect: a typo must never cost
 // the user their conversation. With no argument the command reports the current
-// name instead of guessing one.
+// name (and id) instead of guessing one.
 func (m Model) slashRename(arg string) Model {
 	name := strings.TrimSpace(arg)
 	if m.runner == nil {
 		return m.appendItem(infoItem{text: "/rename: no session attached — nothing to rename"})
 	}
+	old := m.sessionLabel()
 	if name == "" {
-		if id := m.runner.SessionID(); id != "" {
-			return m.appendItem(infoItem{text: "session: " + id + "\n  rename it with:  /rename <name>   (letters, digits, '-' and '_')"})
+		if old != "" {
+			return m.appendItem(infoItem{text: "session: " + old + "\n  rename it with:  /rename <name>   (letters, digits, '-' and '_')"})
 		}
 		return m.appendItem(infoItem{text: "/rename needs a name:  /rename <name>   (letters, digits, '-' and '_')"})
 	}
-	old := m.runner.SessionID()
-	id, err := m.runner.RenameSession(name)
+	label, err := m.runner.RenameSession(name)
 	if err != nil {
-		return m.appendItem(infoItem{text: "/rename: " + err.Error() + "\n  session is still " + id})
+		return m.appendItem(infoItem{text: "/rename: " + err.Error() + "\n  session is still " + label})
 	}
-	if old == id {
-		return m.appendItem(infoItem{text: "session is already named " + id})
+	if old == label {
+		return m.appendItem(infoItem{text: "session is already named " + label})
 	}
-	return m.appendItem(infoItem{text: "session renamed: " + old + " → " + id +
-		"\n  resume it later with:  kloo --resume " + id})
+	m.sessionName = label
+	return m.appendItem(infoItem{text: "session renamed: " + old + " → " + label +
+		"\n  resume it later with:  kloo --resume " + label})
+}
+
+// sessionLabel is the current session's display label: the runner's LIVE label
+// (the /rename name when set, else the id) when a runner is attached, falling
+// back to the Config-seeded name only when there is no runner (unit tests).
+// Reading the runner live — rather than a cached field — means a rename made
+// directly on the runner, or a resumed session's saved name, is always reflected
+// and the header can never go stale.
+func (m Model) sessionLabel() string {
+	if m.runner != nil {
+		if label := m.runner.SessionLabel(); label != "" {
+			return label
+		}
+		if id := m.runner.SessionID(); id != "" {
+			return id
+		}
+	}
+	return m.sessionName
 }
 
 // renderContextGauge formats a ContextGauge as the transcript's /context block: one

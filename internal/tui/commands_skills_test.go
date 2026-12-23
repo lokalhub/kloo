@@ -29,6 +29,8 @@ func (r *taskRecorder) RenameSession(string) (string, error) { return "", nil }
 
 func (r *taskRecorder) SessionID() string { return "" }
 
+func (r *taskRecorder) SessionLabel() string { return "" }
+
 func writeTUISkill(t *testing.T, dir, name, content string) skills.Skill {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {

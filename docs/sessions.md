@@ -23,8 +23,9 @@ window each turn.
 - **Global config** lives under `~/.kloo/` (e.g. `~/.kloo/profiles.json`). The
   older `~/.config/kloo/` path still works as a fallback.
 
-A session file holds the message history plus `id`, `title` (from the first
-task), `model`, `verify`, run count, and timestamps.
+A session file holds the message history plus `id`, `name` (the `/rename` label,
+when set), `title` (from the first task), `model`, `verify`, run count, and
+timestamps.
 
 ## Launch behavior
 
@@ -41,19 +42,62 @@ Flags:
 
 | Flag | Effect |
 |---|---|
-| `--resume <id>` | resume a specific session (ids are the filenames under `.kloo/sessions/`, and the id printed on exit) |
+| `--resume <name-or-id>` | resume a specific session: either its id (the filename under `.kloo/sessions/`, printed on exit) or the name you gave it with `/rename` |
+| `--resume` (no value) | list the saved sessions in this workspace and exit — same listing as `kloo sessions` |
 | `--new` | start a fresh session — the default, kept for explicitness |
 
 A new session isn't written until its first run completes, so launching and
 quitting without doing anything leaves no clutter (and prints no resume hint).
 
+## Naming a session: `/rename`
+
+Inside the TUI, `/rename <name>` gives the current session a user-facing name
+(letters, digits, `-` and `_`, max 64 characters). The name is persisted in the
+session file and shown in the header, the session list, and the exit hint:
+
+```
+session renamed: 20260622-173701 → kloo-lokal
+  resume it later with:  kloo --resume kloo-lokal
+```
+
+`--resume` accepts the **name or the id** — both resolve to the same session, and
+the id still works after a rename. A name that is invalid or already taken is
+rejected and the old name stays in effect: a typo never costs you the
+conversation. `/rename` with no argument prints the current name.
+
+## Listing sessions
+
+`kloo sessions` prints the saved sessions in the current workspace, newest-updated
+first, with each session's id, `/rename` name (when set), run count, last-active
+time and title:
+
+```
+2 session(s) — resume with: kloo --resume <name-or-id>
+  20260622-130000  name=kloo-lokal  2 run(s)  2026-06-22 13:00  rework tabs
+  20260622-140000  1 run(s)  2026-06-22 14:00  plain one
+```
+
+`kloo --resume` with no value prints the same listing (and launches nothing), so
+you can see what to resume when you have forgotten the name. The TUI header also
+shows the current session's name (or id) beside the model.
+
 ## What resuming gives the model
 
-On resume, kloo seeds the loop with the session's transcript plus a compact
-**outcome note** for each prior run (stop reason + error + failing-verify output).
-Working memory then folds older turns into a running summary while pinning the
-current task and re-reading the file under edit fresh — so even a small-context
-model stays anchored. See [docs/memory.md](memory.md) for how that packing works.
+On resume, kloo replays the session's **full saved transcript** in the TUI (the
+prompts, assistant prose and one-line tool summaries of every prior run) and
+seeds the loop with the session's carried conversation plus a compact **outcome
+note** for each prior run (stop reason + error + failing-verify output). A
+session saved by an older kloo, which has a display transcript but no model-facing
+carry, still reaches the model: the carried history is rebuilt from that
+transcript. Working memory then folds older turns into a running summary while
+pinning the current task and re-reading the file under edit fresh — so even a
+small-context model stays anchored. See [docs/memory.md](memory.md) for how that
+packing works.
+
+The resumed session is identified in the transcript banner — `resumed session ·
+<name-or-id> · <title> · N run(s) · last active <time>` — and its label appears in
+the TUI header beside the model, so it is always clear which conversation was
+resumed.
 
 ## Interaction with git checkpointing
 

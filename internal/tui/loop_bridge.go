@@ -86,41 +86,50 @@ func (r *LoopRunner) WithSession(store *session.Store, sess *session.Session) *L
 	return r
 }
 
-// RenameSession gives the current session a new id (the /rename command). The
-// in-memory session is updated and, when a store is attached, the file is moved so
-// the new name survives a restart — which is the whole point: a restarted session
-// re-associates with its prior context BY ID, so a name that only lived in memory
-// would be lost the moment the process exits.
+// RenameSession gives the current session a user-facing NAME (the /rename
+// command). The name is persisted in place (Session.Name) so --resume <name>
+// finds it after a restart, while the file keeps its id — the id is what the
+// exit hint prints and what an older resume command used, so renaming must not
+// move the file out from under it.
 //
-// It returns the id now in effect and an error. On error the OLD id is still in
-// effect (the store leaves the old file intact), so a bad or colliding name can
-// never cost the user their conversation.
-func (r *LoopRunner) RenameSession(newID string) (string, error) {
+// It returns the label now in effect (the name when set, else the id) and an
+// error. On error the OLD name is still in effect, so a bad or colliding name
+// can never cost the user their conversation.
+func (r *LoopRunner) RenameSession(newName string) (string, error) {
 	if r == nil || r.sess == nil {
 		return "", fmt.Errorf("no session attached — nothing to rename")
 	}
-	if !session.ValidID(newID) {
-		return r.sess.ID, fmt.Errorf("%q is not a valid name (letters, digits, '-' and '_' only, max 64)", newID)
+	if !session.ValidID(newName) {
+		return r.sess.Label(), fmt.Errorf("%q is not a valid name (letters, digits, '-' and '_' only, max 64)", newName)
 	}
 	if r.store == nil {
-		// In-memory only (tests / a store that failed to init): rename the session
-		// object so the rest of this launch uses the name, but say it won't persist.
-		r.sess.ID = newID
-		return newID, nil
+		// In-memory only (tests / a store that failed to init): set the name on the
+		// session object so the rest of this launch uses it.
+		r.sess.Name = newName
+		return r.sess.Label(), nil
 	}
-	if err := r.store.Rename(r.sess, newID); err != nil {
-		return r.sess.ID, err
+	if err := r.store.SetName(r.sess, newName); err != nil {
+		return r.sess.Label(), err
 	}
-	return r.sess.ID, nil
+	return r.sess.Label(), nil
 }
 
 // SessionID returns the id of the session this runner is attached to ("" when
-// there is none), so the TUI can show it and /rename can report the old name.
+// there is none), so /rename can report the current name.
 func (r *LoopRunner) SessionID() string {
 	if r == nil || r.sess == nil {
 		return ""
 	}
 	return r.sess.ID
+}
+
+// SessionLabel returns the name shown in the header and /rename output: the
+// user's /rename name when set, else the session id. "" when there is no session.
+func (r *LoopRunner) SessionLabel() string {
+	if r == nil || r.sess == nil {
+		return ""
+	}
+	return r.sess.Label()
 }
 
 // RequestCompact arms a Pi-style compaction (agent.Loop.ManualCompact) for the
@@ -333,7 +342,17 @@ func (r *LoopRunner) Start(ctx context.Context, task string, runtime RuntimeConf
 	// model parrots a replayed assistant note and re-executes prior tool calls. A
 	// single user-role context recap (task + outcome + the reply) gives a follow-up
 	// what it needs without derailing the model.
-	r.loop.SessionHistory = r.session
+	//
+	// A resumed session saved by an older kloo (or one whose runs produced no recap)
+	// carries a human-facing Transcript but an empty Messages carry: without this
+	// fallback the model started blind even though the conversation was on screen.
+	// The transcript is the SAME bounded display log the TUI replays, mapped to
+	// user/assistant turns — not the raw tool observations.
+	carry := r.session
+	if len(carry) == 0 {
+		carry = r.transcriptAsHistory()
+	}
+	r.loop.SessionHistory = carry
 	// "continue" / "keep going" used to start a FRESH run whose only knowledge of the
 	// last one was the one-line recap ("Outcome: churn after 6 steps") — so the model
 	// re-derived the problem, often re-reading the same files, and sometimes redid
