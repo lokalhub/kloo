@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lokalhub/kloo/internal/agent"
 	"github.com/lokalhub/kloo/internal/config"
@@ -27,6 +28,10 @@ func runEventsHeadless(t *testing.T, script ...llmtest.Mock) (string, error) {
 	cfg := config.Config{
 		Endpoint: srv.URL + "/v1", Model: "test-model", ToolFormat: config.DefaultToolFormat,
 		MaxSteps: 10, ChurnRounds: 10, MaxContextTokens: 8000, MaxTokens: 200000, MaxWallClockSeconds: 600,
+		// Production config.Resolve supplies these defaults; the struct literal
+		// must too, or retry tests would run with retry disabled.
+		LLMMaxRetries: config.DefaultLLMMaxRetries, LLMRetryBaseDelay: 5 * time.Millisecond,
+		LLMRetryMaxDelay: config.DefaultLLMRetryMaxDelay, LLMRetryableStatusCodes: config.DefaultLLMRetryableStatusCodes,
 		Events: true,
 	}
 	var out strings.Builder
@@ -294,4 +299,135 @@ func finishStream(t *testing.T, summary string) string {
 	done := chunk(map[string]any{"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
 		"usage": map[string]any{"total_tokens": 40}})
 	return call + done + "data: [DONE]\n\n"
+}
+
+// proseStream scripts a streaming prose reply (no tool call).
+func proseStream(t *testing.T, text string) string {
+	t.Helper()
+	b, _ := json.Marshal(text)
+	chunk := `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":` + string(b) + `},"finish_reason":null}]}` + "\n\n"
+	done := `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"total_tokens":5}}` + "\n\n"
+	return chunk + done + "data: [DONE]\n\n"
+}
+
+// A prose-only run (ErrNoToolCall -> ReasonAnswered) must record the assistant's
+// answer as a message event, not just the session/step/result.
+func TestHeadlessEventsProseOnlyRunEmitsAnswerMessage(t *testing.T) {
+	out, _ := runEventsHeadless(t,
+		llmtest.Mock{Body: proseStream(t, "Here is what I found: all green."), SSE: true},
+		llmtest.Mock{Body: proseStream(t, "Here is what I found: all green."), SSE: true},
+	)
+	evs := streamEvents(t, out)
+	var found bool
+	for _, e := range evs {
+		if e.Type == "message" && e.Role == "assistant" && strings.Contains(e.Content, "all green") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("prose-only run emitted no assistant message event:\n%s", out)
+	}
+	last := evs[len(evs)-1]
+	if last.Type != "result" || last.Result == nil || last.Result.Reason != string(agent.ReasonAnswered) {
+		t.Fatalf("prose-only run result = %+v, want answered", last)
+	}
+}
+
+// A failed tool call must carry its error text and exit code in the tool_result
+// event (a run_command that exits non-zero is not a clean empty result).
+func TestHeadlessEventsFailedToolResultCarriesErrorAndExitCode(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	srv := llmtest.Sequence(t,
+		llmtest.Mock{Body: toolCallStream(t, "run_command", map[string]any{"command": "exit 3"}), SSE: true},
+		llmtest.Mock{Body: finishStream(t, "done"), SSE: true},
+	)
+	cfg := config.Config{
+		Endpoint: srv.URL + "/v1", Model: "test-model", ToolFormat: config.DefaultToolFormat,
+		MaxSteps: 10, ChurnRounds: 10, MaxContextTokens: 8000, MaxTokens: 200000, MaxWallClockSeconds: 600,
+		Events: true,
+	}
+	var out strings.Builder
+	_ = defaultRunHeadless(cfg, "run a failing command", "", lintOpts{}, &out)
+	evs := streamEvents(t, out.String())
+	var got *agent.Event
+	for i := range evs {
+		if evs[i].Type == "tool_result" && evs[i].Tool == "run_command" {
+			got = &evs[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("no tool_result event for run_command:\n%s", out.String())
+	}
+	if got.Exit != 3 {
+		t.Errorf("tool_result exit_code = %d, want 3: %+v", got.Exit, *got)
+	}
+	if got.Error == "" {
+		t.Errorf("failed tool_result has no error text: %+v", *got)
+	}
+}
+
+// A transient 503 on the streaming path (headless always sets OnDelta) must emit
+// a retry event before the retried call succeeds.
+func TestHeadlessEventsRetryOnStreamingPath(t *testing.T) {
+	out, err := runEventsHeadless(t,
+		llmtest.Mock{Status: 503, Body: `{"error":"model is loading"}`},
+		llmtest.Mock{Body: writeAnswerStream(t, "right\n"), SSE: true},
+		llmtest.Mock{Body: finishStream(t, "all done"), SSE: true},
+	)
+	if err != nil {
+		t.Fatalf("headless events run failed: %v\n%s", err, out)
+	}
+	evs := streamEvents(t, out)
+	var retry *agent.Event
+	for i := range evs {
+		if evs[i].Type == "retry" {
+			retry = &evs[i]
+		}
+	}
+	if retry == nil {
+		t.Fatalf("no retry event on the streaming path:\n%s", out)
+	}
+	if retry.Attempt != 1 || retry.Error == "" {
+		t.Errorf("retry event wrong: %+v", *retry)
+	}
+}
+
+// A delegated child's completion must emit a subagent event.
+func TestHeadlessEventsSubagentEvent(t *testing.T) {
+	t.Setenv("KLOO_SUBAGENTS", "1")
+	t.Setenv("KLOO_AUTO_DELEGATE", "1")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	var script []llmtest.Mock
+	// Parent spins on reads to reach the auto-delegate nudge, then delegates.
+	for i := 0; i < 6; i++ {
+		script = append(script, llmtest.Mock{Body: toolCallStream(t, "read_file", map[string]any{"path": "a.go"}), SSE: true})
+	}
+	// Child does a couple of reads and finishes.
+	script = append(script, llmtest.Mock{Body: toolCallStream(t, "read_file", map[string]any{"path": "b.go"}), SSE: true})
+	script = append(script, llmtest.Mock{Body: finishStream(t, "child done"), SSE: true})
+	// Parent finishes after the child report.
+	script = append(script, llmtest.Mock{Body: finishStream(t, "parent done"), SSE: true})
+	srv := llmtest.Sequence(t, script...)
+	cfg := config.Config{
+		Endpoint: srv.URL + "/v1", Model: "test-model", ToolFormat: config.DefaultToolFormat,
+		MaxSteps: 10, ChurnRounds: 10, MaxContextTokens: 8000, MaxTokens: 200000, MaxWallClockSeconds: 600,
+		Events: true,
+	}
+	var out strings.Builder
+	_ = defaultRunHeadless(cfg, "fix it", "", lintOpts{}, &out)
+	evs := streamEvents(t, out.String())
+	var sub *agent.Event
+	for i := range evs {
+		if evs[i].Type == "subagent" {
+			sub = &evs[i]
+		}
+	}
+	if sub == nil {
+		t.Fatalf("no subagent event in stream:\n%s", out.String())
+	}
+	if sub.Steps == 0 || sub.Reason == "" {
+		t.Errorf("subagent event missing steps/reason: %+v", *sub)
+	}
 }

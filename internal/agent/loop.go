@@ -1190,6 +1190,12 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 			if l.OnDelta != nil {
 				l.OnDelta(reply)
 			}
+			// The gate's reply never passes through the main turn loop, so it
+			// gets its own message hook here: without it a conversational run
+			// (--events) records the question but no answer.
+			if l.OnMessage != nil {
+				l.OnMessage(reply, "")
+			}
 			convo = append(convo, llm.Message{Role: llm.RoleAssistant, Content: reply})
 			return finish(ReasonAnswered, nil, nil, nil)
 		}
@@ -1368,6 +1374,12 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 				noEditOwed := step > 1 && !l.isSubagent && !noEditFinishNudged && !finishClaimNudged &&
 					!edited && len(editedPaths) == 0 && changeRailsApply(task, mayWrite)
 				if duplicateAnswer && !promiseOwed && !confirmOwed && !noEditOwed {
+					// The prose reply ended the turn on the ErrNoToolCall path before
+					// the settled-turn OnMessage below, so emit the message hook here
+					// too; a tool-free answer must still be recorded in the stream.
+					if l.OnMessage != nil {
+						l.OnMessage(msg.Content, msg.ReasoningContent)
+					}
 					return finish(ReasonAnswered, nil, nil, nil)
 				}
 				if duplicateAnswer {
@@ -1434,6 +1446,9 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 				}
 				// Conversational reply (prose, no tool call): the answer is already
 				// streamed to the transcript — stop calmly rather than error/churn.
+				if l.OnMessage != nil {
+					l.OnMessage(msg.Content, msg.ReasoningContent)
+				}
 				return finish(ReasonAnswered, nil, nil, nil)
 			}
 			if errors.Is(err, tools.ErrMalformedToolCall) || errors.Is(err, ErrMalformedAfterRetry) {
@@ -4893,7 +4908,17 @@ func (l *Loop) complete(ctx context.Context, req llm.ChatRequest) (llm.ChatRespo
 		// "never retry").
 		coldStart := attempts > 1 && isColdStart(err) && time.Since(start) < l.coldStartPatience()
 		exhausted := attempt >= attempts && !coldStart
-		if err == nil || ctx.Err() != nil || exhausted || emitted || !l.isRetryableLLMError(err) {
+		if err == nil || ctx.Err() != nil || exhausted || !l.isRetryableLLMError(err) {
+			return resp, l.modelCallError(err)
+		}
+		// A stream that already emitted tokens is NOT retried (it would duplicate
+		// the visible output), but the failure is still worth reporting as a
+		// retry-shaped event: --events consumers otherwise see a silent failure.
+		// The notice carries the same attempt/max/err shape; no wait follows.
+		if emitted {
+			if l.OnRetry != nil {
+				l.OnRetry(attempt, attempts-1, err, 0)
+			}
 			return resp, l.modelCallError(err)
 		}
 		// Cap the shift: extended cold-start retries would otherwise overflow the

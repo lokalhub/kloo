@@ -148,6 +148,9 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 				detail = fmt.Sprintf(" err=%q", clipErr(err.Error(), 300))
 			}
 			fmt.Fprintf(out, "  ↳ subagent finished: steps=%d reason=%s%s\n", steps, reason, detail)
+			if events != nil {
+				events.Subagent(steps, reason, err)
+			}
 		},
 		SubagentModel:    strings.TrimSpace(os.Getenv("KLOO_SUBAGENT_MODEL")),
 		SubagentEndpoint: strings.TrimSpace(os.Getenv("KLOO_SUBAGENT_ENDPOINT")),

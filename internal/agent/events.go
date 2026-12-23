@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"time"
 )
@@ -158,11 +159,19 @@ func (w *EventWriter) ToolCall(name string, args map[string]any) {
 	w.Emit(Event{Type: "tool_call", Tool: name, Args: args})
 }
 
-// ToolResult emits the outcome of a dispatched tool call.
+// ToolResult emits the outcome of a dispatched tool call. A non-zero exit or a
+// timeout is a failure of the call even when the tool returned no Go error
+// (run_command captures a non-zero exit in Result, not in err), so it sets
+// Error too — otherwise a failed command is indistinguishable from a clean one.
 func (w *EventWriter) ToolResult(name, output, stderr string, exitCode int, timedOut bool, err error) {
 	e := Event{Type: "tool_result", Tool: name, Output: output, Stderr: stderr, Exit: exitCode, TimedOut: timedOut}
-	if err != nil {
+	switch {
+	case err != nil:
 		e.Error = err.Error()
+	case timedOut:
+		e.Error = "tool timed out"
+	case exitCode != 0:
+		e.Error = fmt.Sprintf("exit code %d", exitCode)
 	}
 	w.Emit(e)
 }
