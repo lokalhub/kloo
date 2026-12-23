@@ -104,6 +104,10 @@ not an error. Each entry may be a directory of `.md` files or a single `.md` fil
 - `/help` lists the built-in commands and every loaded template.
 - `/prompts` lists the loaded templates with source, path, argument hint and
   description, plus any discovery warnings.
+- `/reload` re-discovers prompt templates (and skills, and the runtime config) for
+  the rest of the session without restarting kloo — a template added or edited
+  since launch appears in the slash menu and `/help` on the next `/reload`; one
+  deleted disappears.
 - A template whose name matches a built-in command (`/help`, `/model`, …) never
   shadows it — the built-in always wins.
 

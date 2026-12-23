@@ -25,6 +25,7 @@ var slashCommands = []slashCommand{
 	{name: "/models", desc: "list available models", noArg: true},
 	{name: "/provider", desc: "switch provider (endpoint+key)"},
 	{name: "/profile", desc: "switch profiles.json"},
+	{name: "/reload", desc: "reload skills, prompts and config", noArg: true},
 	{name: "/add", desc: "pin a file to context"},
 	{name: "/mode", desc: "set permission dial"},
 	{name: "/verbose", desc: "show/hide kloo's own counters", noArg: true},

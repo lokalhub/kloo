@@ -132,6 +132,14 @@ type Model struct {
 	// error the caller keeps the current runtime intact. nil ⇒ /profile unavailable.
 	reloadProfile func(path string) (RuntimeConfig, string, error)
 
+	// reloadContext re-discovers skills and prompt templates and re-resolves the
+	// runtime (profile/env) for the /reload command. Returns the fresh lists plus
+	// the new runtime and a redacted summary, or an error when the config can no
+	// longer be resolved (the caller then keeps the previous runtime intact).
+	// nil ⇒ /reload is unavailable in this session (unit tests, or a caller that
+	// did not wire the CLI's discovery).
+	reloadContext func() (ReloadContextResult, error)
+
 	// menu is the inline, filterable slash-command menu shown above the input when
 	// the current line starts with "/" and no run is active (slash_menu.go); nil
 	// when closed.
@@ -202,6 +210,11 @@ type Config struct {
 	// from a different profiles.json (preserving launch flags) for subsequent runs.
 	// Returns the new runtime + a redacted summary; nil ⇒ /profile is unavailable.
 	ReloadProfile func(path string) (RuntimeConfig, string, error)
+	// ReloadContext backs the /reload command: re-discover skills and prompt
+	// templates and re-resolve the runtime from the current profile/env, so a
+	// running session picks up files added or edited since launch without a
+	// restart. nil ⇒ /reload is unavailable.
+	ReloadContext func() (ReloadContextResult, error)
 	// History is the prior conversation to replay on resume (compact display items
 	// from the saved session). Rendered above the banner so a resumed session shows
 	// what happened before, not just a one-line notice. Empty for a fresh session.
@@ -292,6 +305,7 @@ func New(cfg Config) Model {
 		m.getenv = func(string) string { return "" }
 	}
 	m.reloadProfile = cfg.ReloadProfile
+	m.reloadContext = cfg.ReloadContext
 	m.verbose = m.getenv("KLOO_VERBOSE") != ""
 	// Splash on a FRESH session only: on a resume the replayed conversation is the
 	// more useful thing to open with, and a masthead above it just pushes it away.

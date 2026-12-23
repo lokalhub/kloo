@@ -217,6 +217,15 @@ hint from overlapping even at 80×24.
   subsequent runs. It never writes to disk, preserves your launch flags, keeps the
   current runtime if the file fails to load, and prints a redacted confirmation
   (never the API key). See **[profiles.md](profiles.md)**.
+- `/reload` — **re-discover skills and prompt templates and re-resolve the config**
+  for subsequent runs, without restarting kloo. It re-scans the skill and prompt
+  locations (including any `--skills` / `--prompts` paths), re-resolves the
+  runtime from the current profile + env + launch flags, and refreshes the
+  `<available_skills>` index in the system prompt so the next run advertises what
+  `/skills` now lists. A skill or template added or edited while kloo is open is
+  picked up; one deleted since launch disappears from `/skills`, `/prompts`, the
+  slash menu and the prompt. A failed reload (e.g. a malformed `profiles.json`)
+  leaves the current skills, prompts and runtime intact and says why.
 - `/skills`, `/prompts`, `/help` — list loaded skills, prompt templates, and all
   commands (including prompt templates as `/<name>`). Prompt templates are `.md`
   files in `~/.kloo/prompts/` or `<cwd>/.kloo/prompts/` that expand `$1`, `$@`,
@@ -231,7 +240,8 @@ hint from overlapping even at 80×24.
   `Ctrl-O` expand toggle and `NO_COLOR` degrade. The active-run layout has golden
   frames for standard / 80×24 / wide / no-color states (`active-run*.golden`) and a
   `teatest` scripted run (progress → edit → run_command → report); `/profile` and
-  `/provider` switching are covered by slash-dispatch tests.
+  `/provider` switching are covered by slash-dispatch tests; `/reload` discovery,
+  config re-resolution and failure rollback are covered by slash-dispatch tests.
 - Live smoke: run `kloo "<small task>"` against a local OpenAI-compatible server
   (e.g. llama.cpp) and watch the header/thinking token count start non-zero and
   increase over the run.
