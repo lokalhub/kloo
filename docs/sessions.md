@@ -81,6 +81,32 @@ time and title:
 you can see what to resume when you have forgotten the name. The TUI header also
 shows the current session's name (or id) beside the model.
 
+## Exporting a session
+
+`/export [path]` inside the TUI writes the current session to a file and prints
+the path — the same conversation `--resume` would load, rendered for sharing:
+
+```
+/export                        → {workspace}/.kloo/exports/<label>.jsonl
+/export ~/notes/kloo.html      → HTML (inferred from the .html extension)
+```
+
+- **JSONL** (default) is a session header line followed by one line per
+  transcript item (`user` / `assistant` / `tool`), each line independently valid
+  JSON.
+- **HTML** is a self-contained, escaped page (no scripts, no external assets).
+- With no path the export lands under `.kloo/exports/`, which is self-ignored
+  from git like the session files themselves.
+
+The same export is available from the CLI, reading the store only:
+
+```bash
+kloo export                      # newest session → .kloo/exports/<label>.jsonl
+kloo export kloo-lokal           # by /rename name or id
+kloo export --format html        # force a format (overrides the extension)
+kloo export -o out.html          # explicit destination
+```
+
 ## What resuming gives the model
 
 On resume, kloo replays the session's **full saved transcript** in the TUI (the

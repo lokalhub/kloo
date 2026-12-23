@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lokalhub/kloo/internal/agent"
+	"github.com/lokalhub/kloo/internal/session"
 	"github.com/lokalhub/kloo/internal/skills"
 )
 
@@ -30,6 +31,10 @@ func (r *taskRecorder) RenameSession(string) (string, error) { return "", nil }
 func (r *taskRecorder) SessionID() string { return "" }
 
 func (r *taskRecorder) SessionLabel() string { return "" }
+
+func (r *taskRecorder) ExportSession(string, session.ExportFormat) (string, error) {
+	return "", nil
+}
 
 func writeTUISkill(t *testing.T, dir, name, content string) skills.Skill {
 	t.Helper()

@@ -586,6 +586,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	cmd.AddCommand(newTokensCmd(&deps))
 	cmd.AddCommand(newContextCmd(&deps))
 	cmd.AddCommand(newSessionsCmd(&deps))
+	cmd.AddCommand(newExportCmd(&deps))
 	cmd.SetVersionTemplate("kloo {{.Version}}\n")
 	return cmd
 }

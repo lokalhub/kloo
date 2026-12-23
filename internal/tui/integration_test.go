@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/exp/teatest"
 
 	"github.com/lokalhub/kloo/internal/agent"
+	"github.com/lokalhub/kloo/internal/session"
 	"github.com/lokalhub/kloo/internal/tools"
 )
 
@@ -38,6 +39,10 @@ func (r *scriptRunner) RenameSession(string) (string, error) { return "", nil }
 func (r *scriptRunner) SessionID() string { return "" }
 
 func (r *scriptRunner) SessionLabel() string { return "" }
+
+func (r *scriptRunner) ExportSession(string, session.ExportFormat) (string, error) {
+	return "", nil
+}
 
 // TestIntegrationFullRunFrame: a full synthetic run (stream → edit card →
 // run_command card → done) renders the integrated transcript + advanced status.

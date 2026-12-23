@@ -45,6 +45,10 @@ func (r *blockingRunner) SessionID() string { return "" }
 
 func (r *blockingRunner) SessionLabel() string { return "" }
 
+func (r *blockingRunner) ExportSession(string, session.ExportFormat) (string, error) {
+	return "", nil
+}
+
 // recordingRunner captures the model passed to Start (over a channel so the test
 // can read it without racing the run goroutine).
 type recordingRunner struct{ got chan string }
@@ -66,6 +70,10 @@ func (r *recordingRunner) RenameSession(string) (string, error) { return "", nil
 func (r *recordingRunner) SessionID() string { return "" }
 
 func (r *recordingRunner) SessionLabel() string { return "" }
+
+func (r *recordingRunner) ExportSession(string, session.ExportFormat) (string, error) {
+	return "", nil
+}
 
 type runtimeClient struct {
 	endpoint string

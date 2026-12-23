@@ -6,6 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/lokalhub/kloo/internal/agent"
+	"github.com/lokalhub/kloo/internal/session"
 )
 
 // TaskSource is the seam that feeds submitted task strings into the program as
@@ -86,4 +87,10 @@ type Runner interface {
 	// is read LIVE from the runner so a rename made directly on the runner (or a
 	// resumed session's saved name) is reflected without the TUI caching it.
 	SessionLabel() string
+
+	// ExportSession writes the current session to path (empty ⇒ the default
+	// {workspace}/.kloo/exports/<label>.<ext>) in format (jsonl or html) and
+	// returns the absolute path written. It is the /export command: the export is
+	// the same session file the next launch resumes, rendered for sharing.
+	ExportSession(path string, format session.ExportFormat) (string, error)
 }
