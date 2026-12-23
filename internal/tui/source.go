@@ -149,8 +149,9 @@ type Runner interface {
 	SessionInfo() (info SessionInfo, ok bool)
 
 	// Tree returns the saved session lineage for /tree: the tree rooted at the
-	// topmost ancestor of the current session and the path from that root down
-	// to the current session. nil when no store or no saved sessions exist.
+	// family's common ancestor across all saved sessions, and the path from
+	// that root down to the current session (marked wherever it sits in the
+	// family). nil when no store or no saved sessions exist.
 	Tree() (root *session.TreeNode, path []*session.TreeNode)
 
 	// SwitchSession loads the saved session named by nameOrID (id or /rename

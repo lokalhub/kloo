@@ -317,10 +317,12 @@ func formatSessionTime(t time.Time) string {
 }
 
 // Tree returns the saved session lineage for /tree: the tree rooted at the
-// topmost ancestor of the current session (nil when no store or no saved
-// sessions), and the path from that root down to the current session. A store
-// with only the current session still yields a one-node tree. It is a pure
-// read — the session files are not modified.
+// family's common ancestor across all saved sessions (nil when no store or no
+// saved sessions), and the path from that root down to the current session.
+// The root is the one shared by every branch, so a sibling branch stays
+// listed and reachable by number from any leaf. A store with only the current
+// session still yields a one-node tree. It is a pure read — the session files
+// are not modified.
 func (r *LoopRunner) Tree() (*session.TreeNode, []*session.TreeNode) {
 	if r == nil || r.store == nil {
 		return nil, nil

@@ -11,14 +11,16 @@ import (
 // slashTree lists the session tree — the parent/child lineage that /fork and
 // /clone record — and switches to a related session (Pi parity for /tree).
 //
-// With no argument it renders the tree rooted at the current session's
-// topmost ancestor, marking the current session and numbering every other
-// session in depth-first order so it can be picked by number. With an argument
-// (/tree <n>, /tree <id|name>, /tree parent, /tree child) it switches to that
-// session: the runner loads it, the transcript is replaced with its display
-// log, and the status counters are reset (the same switch a /clone or /fork
-// makes). A run in flight owns the loop's hooks, so switching is refused while
-// one is active (press Esc first), the same rule /new follows.
+// With no argument it renders the tree rooted at the family's common ancestor
+// across ALL saved sessions, marking the current session wherever it sits in
+// the family and numbering every session in depth-first order so it can be
+// picked by number — sibling branches stay listed and reachable even when the
+// current session is on another branch. With an argument (/tree <n>,
+// /tree <id|name>, /tree parent, /tree child) it switches to that session: the
+// runner loads it, the transcript is replaced with its display log, and the
+// status counters are reset (the same switch a /clone or /fork makes). A run
+// in flight owns the loop's hooks, so switching is refused while one is active
+// (press Esc first), the same rule /new follows.
 func (m Model) slashTree(arg string) Model {
 	arg = strings.TrimSpace(arg)
 	if m.runner == nil {
@@ -112,7 +114,11 @@ func renderTree(root *session.TreeNode, path []*session.TreeNode) string {
 
 // resolveTreeArg maps a /tree argument to the node it names. Accepted:
 //   - "parent" / "child": the current session's parent (one step up the path
-//     root → current) or its first child;
+//     root → current) or its first child. A session with several children
+//     resolves "child" to the first one in depth-first order (oldest first,
+//     since Store.All sorts by creation time) — the same order the printed
+//     numbers use, so /tree child always agrees with the row right below the
+//     current one in the list; pick another child by its number instead;
 //   - a number: the depth-first position in the printed list (0 = the root);
 //   - an id or a /rename name: the session itself.
 //

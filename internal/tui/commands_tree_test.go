@@ -136,6 +136,46 @@ func TestSlashTreeListsLineage(t *testing.T) {
 	}
 }
 
+// Regression for PM's request_changes on PR-023: /tree from a sibling leaf
+// (clone-a, a direct child of root with no descendants) still lists the whole
+// family — branch-b and fork-c included and reachable by number — and marks
+// the current session where it actually sits. The listing roots at the
+// family's common ancestor, not at the current session's own chain.
+func TestSlashTreeListsFamilyFromSiblingLeaf(t *testing.T) {
+	r := newTreeRunner()
+	// Move the current session to clone-a, a sibling leaf of branch-b.
+	r.cur = r.all[1] // clone-a
+	m := treeModel(r)
+	m = typeAndEnter(m, "/tree")
+	got := lastInfo(m)
+	for _, want := range []string{
+		"session tree",
+		"0  root-name",
+		"1  └─ clone-a", "← current",
+		"2  └─ branch-b",
+		"3    └─ fork-c",
+		"lineage: root-name → clone-a",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("/tree from sibling leaf missing %q:\n%s", want, got)
+		}
+	}
+	// The current marker is on clone-a only.
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, "← current") && !strings.Contains(line, "clone-a") {
+			t.Errorf("current marker on wrong row: %q", line)
+		}
+	}
+	// The sibling branch is reachable by number: 2 is branch-b, 3 is fork-c.
+	m = typeAndEnter(m, "/tree 3")
+	if len(r.switched) != 1 || r.switched[0] != "fork-c" {
+		t.Fatalf("switched = %v, want [fork-c] from sibling leaf", r.switched)
+	}
+	if !strings.Contains(lastInfo(m), "fork-c") {
+		t.Errorf("/tree 3 from sibling leaf should switch to fork-c:\n%s", lastInfo(m))
+	}
+}
+
 // /tree <n> switches to the session at depth-first position n: the runner
 // loads it, the visible transcript is replaced with that session's, the
 // status counters are reset, and the confirmation names both labels and the

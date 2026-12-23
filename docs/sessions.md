@@ -206,7 +206,7 @@ you want a memorable label.
 `/tree` lists the lineage the `/fork` and `/clone` commands record (`parent_id`
 and `fork_at` in the session files) and switches between related sessions —
 Pi parity for `/tree`. With no argument it prints the tree rooted at the
-current session's topmost ancestor, numbered depth-first:
+family's common ancestor across **all** saved sessions, numbered depth-first:
 
 ```
 session tree — /tree <n> switches to a session
@@ -221,8 +221,11 @@ Each row shows the session's label (its `/rename` name when set, else its id),
 the title and run count, and how it came to be: `clone` for a full copy, or
 `forked at message N` for a branch from an earlier user message (N is the
 `fork_at` transcript index in the parent). The current session is marked
-`← current`; when it sits on a branch, the `lineage:` line shows the chain from
-the root down to it.
+`← current` wherever it sits in the family; when it sits on a branch, the
+`lineage:` line shows the chain from the root down to it. Because the listing
+is rooted at the family's common ancestor, sibling branches stay listed and
+reachable by number even when the current session is on another branch —
+`/tree` from a sibling leaf still shows the whole family.
 
 Navigation (a run in flight refuses the switch — press Esc first):
 
@@ -233,13 +236,19 @@ Navigation (a run in flight refuses the switch — press Esc first):
   session you left is untouched on disk.
 - `/tree <id>` or `/tree <name>` — switch by session id or `/rename` name.
 - `/tree parent` — step one level up the lineage.
-- `/tree child` — step down into the session's first child.
+- `/tree child` — step down into the session's first child: the one listed
+  directly below the current row (children are ordered oldest first, the same
+  order the printed numbers use). A session with several children resolves
+  `/tree child` to that first one — pick another by its number instead.
 
 An unknown number or name, a root asked for its parent, or a leaf asked for its
 child is a clear message that leaves the current session in place. The tree is
 built from every readable session file in the workspace store; a session whose
 parent was deleted shows as its own root, and a hand-edited parent cycle is
-broken rather than looping.
+broken rather than looping. When the store holds more than one root (an orphan
+or a broken cycle next to a real family), the listing roots at the root whose
+subtree contains the current session, so a corrupt neighbour never hides the
+family you are in.
 
 ## What resuming gives the model
 

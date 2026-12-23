@@ -275,7 +275,9 @@ hint from overlapping even at 80×24.
   by `/clone` and `/fork` (parent/children, fork points, the current session
   marked) and switch to a related session: `/tree <n>` picks the depth-first
   position in the printed list, `/tree parent` and `/tree child` step along the
-  lineage, and an id or `/rename` name selects directly. Switching replaces the
+  lineage (`child` is the first child in the list), and an id or `/rename` name
+  selects directly. The listing is rooted at the family's common ancestor, so
+  sibling branches are visible and reachable from any leaf. Switching replaces the
   visible transcript with the selected session's and resets the status
   counters; it is refused while a run is active. See
   **[sessions.md](sessions.md#session-tree-tree)**.

@@ -54,6 +54,91 @@ func TestTreeBuildsLineageFromAnyBranch(t *testing.T) {
 	}
 }
 
+// Tree rooted at the common ancestor across ALL sessions: when the current
+// session sits on a sibling branch (or a leaf of one), the other branches are
+// still listed and reachable — never hidden because the current session is
+// elsewhere in the family. This is the regression for PM's request_changes on
+// PR-023: with root -> clone-a and root -> branch-b -> fork-c, /tree from
+// fork-c must show all four sessions.
+func TestTreeListsWholeFamilyFromSiblingLeaf(t *testing.T) {
+	all := treeSample()
+	root, path := Tree(all, "fork-c")
+	if root == nil || root.ID != "root" {
+		t.Fatalf("root = %+v, want root session", root)
+	}
+	ids := make([]string, 0, len(all))
+	for _, n := range flattenTest(root) {
+		ids = append(ids, n.ID)
+	}
+	want := []string{"root", "clone-a", "fork-b", "fork-c"}
+	if len(ids) != len(want) {
+		t.Fatalf("flattened ids = %v, want %v", ids, want)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("flattened ids = %v, want %v", ids, want)
+		}
+	}
+	// The sibling clone-a is reachable by number and is not marked current.
+	clone := flattenTest(root)[1]
+	if clone.ID != "clone-a" || clone.Current {
+		t.Errorf("clone-a node = %+v, want sibling not current", clone)
+	}
+	if len(path) != 3 || path[0].ID != "root" || path[1].ID != "fork-b" || path[2].ID != "fork-c" {
+		t.Fatalf("path = %v, want root → fork-b → fork-c", path)
+	}
+	if !path[2].Current {
+		t.Errorf("path tail = %+v, want current fork-c", path[2])
+	}
+
+	// From the sibling leaf clone-a the whole family is listed too.
+	root, path = Tree(all, "clone-a")
+	if root == nil || root.ID != "root" {
+		t.Fatalf("from clone-a: root = %+v, want root session", root)
+	}
+	if got := len(flattenTest(root)); got != len(want) {
+		t.Fatalf("from clone-a: flattened nodes = %d, want %d", got, len(want))
+	}
+	if len(path) != 2 || path[1].ID != "clone-a" || !path[1].Current {
+		t.Fatalf("from clone-a: path = %v, want root → clone-a", path)
+	}
+	// The sibling branch fork-b and its child fork-c are still present and
+	// not current.
+	for _, n := range flattenTest(root) {
+		if (n.ID == "fork-b" || n.ID == "fork-c") && n.Current {
+			t.Errorf("from clone-a: %s marked current", n.ID)
+		}
+	}
+}
+
+// When several roots exist (an orphan or a broken cycle next to a real
+// family), Tree roots at the one whose subtree contains the current session,
+// so a corrupt neighbour never hides the family the session is in.
+func TestTreePrefersRootContainingCurrent(t *testing.T) {
+	t0 := time.Date(2026, 6, 22, 13, 0, 0, 0, time.UTC)
+	// orphan sorts first (older) and is its own root; the real family follows.
+	orphan := &Session{ID: "aaa-orphan", ParentID: "gone", Created: t0, Updated: t0}
+	root := &Session{ID: "root", Created: t0.Add(time.Minute), Updated: t0.Add(time.Minute)}
+	child := &Session{ID: "child", ParentID: "root", Created: t0.Add(2 * time.Minute), Updated: t0.Add(2 * time.Minute)}
+	all := []*Session{orphan, root, child}
+	gotRoot, path := Tree(all, "child")
+	if gotRoot == nil || gotRoot.ID != "root" {
+		t.Fatalf("root = %+v, want root (the root containing the current session)", gotRoot)
+	}
+	if len(path) != 2 || path[0].ID != "root" || path[1].ID != "child" || !path[1].Current {
+		t.Fatalf("path = %v, want root → child", path)
+	}
+	if len(flattenTest(gotRoot)) != 2 {
+		t.Errorf("family size = %d, want 2 (orphan not shown)", len(flattenTest(gotRoot)))
+	}
+	// With no current session in the store, the first root in store order is
+	// the listing root.
+	gotRoot, path = Tree(all, "unsaved")
+	if gotRoot == nil || gotRoot.ID != "aaa-orphan" || len(path) != 0 {
+		t.Errorf("unknown current: root=%v path=%v, want first root and empty path", gotRoot, path)
+	}
+}
+
 // A session whose parent is not in the store (deleted or hand-edited) is a
 // root, and a parent cycle is broken rather than looping forever.
 func TestTreeHandlesOrphansAndCycles(t *testing.T) {
