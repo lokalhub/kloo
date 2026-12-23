@@ -153,7 +153,7 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		MapPosition:   cfg.MapPosition,
 		Tokens:        tokenCalibrator(cwd, cfg.Model),
 		Memory:        agent.NewWorkingMemory(), // working memory on by default (P00); maxContextTokens governs compaction
-		System:        tuiSystemPrompt(cwd, ws, cfg, skillsList, skillDiags),
+		System:        tuiSystemPrompt(cwd, ws, cfg, skillsList, skillDiags, writerLogf(os.Stderr)),
 		SkillsLoaded:  skillsCount(skillsList),
 		// Interactive only: answer chit-chat without launching a run. Empty disables
 		// the gate entirely (--no-chat-gate / "noChatGate"), as headless and
@@ -213,8 +213,12 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// /reload rebuilds the <available_skills> index in the loop's system prompt from
 	// the freshly discovered skills — the same loggedSkillsInstructions the launch
 	// path used, so a reloaded prompt is byte-identical to a restarted kloo's.
+	// It is built with a nil logf: this runs WHILE the bubbletea TUI owns the
+	// terminal, and the launch-time logging (writerLogf(os.Stderr)) would land on
+	// top of the rendered screen and corrupt the input box. The TUI already
+	// reports the reload ("reloaded: N skill(s), M prompt(s)").
 	runner.WithSystemRebuilder(func(loaded []skills.Skill, diags []skills.Diagnostic) string {
-		return tuiSystemPrompt(cwd, ws, cfg, loaded, diags)
+		return tuiSystemPrompt(cwd, ws, cfg, loaded, diags, nil)
 	}, skillsCount)
 	runner.WithRunHooks(
 		func(ctx context.Context, task string, runtime tui.RuntimeConfig) string {
@@ -344,10 +348,15 @@ func buildReloadProfile(baseFlags config.Flags, getenv func(string) string, clie
 // <available_skills> index for the skills just discovered. Launch and /reload
 // both go through this one function so a reloaded prompt is byte-identical to a
 // restarted kloo's.
-func tuiSystemPrompt(cwd string, ws tools.Workspace, cfg config.Config, loaded []skills.Skill, diags []skills.Diagnostic) string {
+//
+// logf receives the discovery log lines. The launch path passes
+// writerLogf(os.Stderr) (the TUI has not taken the terminal yet); the /reload
+// rebuilder passes nil — writing to stderr while bubbletea owns the screen
+// corrupts the rendered input box, and the TUI already reports the reload.
+func tuiSystemPrompt(cwd string, ws tools.Workspace, cfg config.Config, loaded []skills.Skill, diags []skills.Diagnostic, logf func(string, ...any)) string {
 	return SystemPrompt() + scopeSystemPromptSuffix(ws) +
-		agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(os.Stderr)) +
-		loggedSkillsInstructions(cwd, cfg, loaded, diags, writerLogf(os.Stderr))
+		agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, logf) +
+		loggedSkillsInstructions(cwd, cfg, loaded, diags, logf)
 }
 
 // buildReloadContext returns the /reload closure: it re-discovers skills and
