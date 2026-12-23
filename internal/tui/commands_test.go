@@ -31,6 +31,8 @@ func (r gaugeRunner) RenameSession(string) (string, error) { return "", nil }
 
 func (r gaugeRunner) SessionID() string { return "" }
 
+func (r gaugeRunner) SessionLabel() string { return "" }
+
 // typeAndEnter types a line into the input and presses Enter.
 func typeAndEnter(m Model, line string) Model {
 	m = apply(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(line)})
@@ -507,31 +509,45 @@ func TestSlashContextNoRunner(t *testing.T) {
 }
 
 // renameRunner is a Runner whose session can be renamed, so /rename can be
-// exercised without a live model or a real store.
+// exercised without a live model or a real store. It models the REAL SetName
+// semantics: the name is a label distinct from the id (the id is the file name
+// and never changes), and SessionLabel returns name-else-id.
 type renameRunner struct {
 	gaugeRunner
-	id  string
-	err error
+	id   string
+	name string
+	err  error
 }
 
-func (r *renameRunner) RenameSession(newID string) (string, error) {
+func (r *renameRunner) RenameSession(newName string) (string, error) {
 	if r.err != nil {
-		return r.id, r.err
+		return r.SessionLabel(), r.err
 	}
-	r.id = newID
-	return r.id, nil
+	r.name = newName
+	return r.SessionLabel(), nil
 }
 
 func (r *renameRunner) SessionID() string { return r.id }
 
-// TestSlashRenameSetsSessionName: /rename <name> renames the session and tells the
-// user how to resume it under the new name.
+func (r *renameRunner) SessionLabel() string {
+	if r.name != "" {
+		return r.name
+	}
+	return r.id
+}
+
+// TestSlashRenameSetsSessionName: /rename <name> gives the session a name
+// distinct from its id (the id stays the file name) and tells the user how to
+// resume it under the new name.
 func TestSlashRenameSetsSessionName(t *testing.T) {
 	r := &renameRunner{id: "20260101-120000"}
 	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
 	m = typeAndEnter(m, "/rename kloo-lokal")
-	if r.id != "kloo-lokal" {
-		t.Errorf("/rename should set the session id, got %q", r.id)
+	if r.name != "kloo-lokal" {
+		t.Errorf("/rename should set the session name, got %q", r.name)
+	}
+	if r.id != "20260101-120000" {
+		t.Errorf("/rename must not change the session id, got %q", r.id)
 	}
 	v := m.View()
 	for _, want := range []string{"session renamed", "20260101-120000", "kloo-lokal", "--resume kloo-lokal"} {
@@ -541,14 +557,14 @@ func TestSlashRenameSetsSessionName(t *testing.T) {
 	}
 }
 
-// TestSlashRenameRejectedKeepsOldName: a rejected name leaves the OLD id in effect
-// and says so — a typo must never cost the user their conversation.
+// TestSlashRenameRejectedKeepsOldName: a rejected name leaves the OLD name in
+// effect and says so — a typo must never cost the user their conversation.
 func TestSlashRenameRejectedKeepsOldName(t *testing.T) {
 	r := &renameRunner{id: "keep-me", err: errors.New(`"bad name" is not a valid name`)}
 	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
 	m = typeAndEnter(m, "/rename bad name")
-	if r.id != "keep-me" {
-		t.Errorf("a rejected rename must not change the id, got %q", r.id)
+	if r.SessionLabel() != "keep-me" {
+		t.Errorf("a rejected rename must not change the label, got %q", r.SessionLabel())
 	}
 	v := m.View()
 	if !contains(v, "not a valid name") || !contains(v, "still keep-me") {
@@ -559,11 +575,22 @@ func TestSlashRenameRejectedKeepsOldName(t *testing.T) {
 // TestSlashRenameNoArgShowsCurrent: with no argument the command reports the
 // current name instead of guessing one.
 func TestSlashRenameNoArgShowsCurrent(t *testing.T) {
-	r := &renameRunner{id: "kloo-lokal"}
+	r := &renameRunner{id: "20260101-120000", name: "kloo-lokal"}
 	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
 	m = typeAndEnter(m, "/rename")
 	if !contains(m.View(), "session: kloo-lokal") {
 		t.Errorf("/rename with no arg should show the current name:\n%s", m.View())
+	}
+}
+
+// TestSlashRenameSameNameIsNoOp: renaming to the name already in effect is a
+// no-op that says so, not a spurious "renamed A → A".
+func TestSlashRenameSameNameIsNoOp(t *testing.T) {
+	r := &renameRunner{id: "20260101-120000", name: "kloo-lokal"}
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	m = typeAndEnter(m, "/rename kloo-lokal")
+	if !contains(m.View(), "already named kloo-lokal") {
+		t.Errorf("/rename to the same name should say already named:\n%s", m.View())
 	}
 }
 
@@ -588,7 +615,8 @@ func TestHeaderShowsSessionName(t *testing.T) {
 	}
 }
 
-// TestSlashRenameUpdatesHeader: after /rename the header shows the new name.
+// TestSlashRenameUpdatesHeader: after /rename the header shows the new name,
+// read live from the runner (not a cached field), and the id is unchanged.
 func TestSlashRenameUpdatesHeader(t *testing.T) {
 	r := &renameRunner{id: "20260101-120000"}
 	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
@@ -596,7 +624,22 @@ func TestSlashRenameUpdatesHeader(t *testing.T) {
 	if !contains(m.View(), "kloo-lokal") {
 		t.Errorf("header should show the new session name after /rename:\n%s", m.View())
 	}
-	if m.sessionName != "kloo-lokal" {
-		t.Errorf("model sessionName = %q, want kloo-lokal", m.sessionName)
+	if r.id != "20260101-120000" {
+		t.Errorf("rename must keep the id, got %q", r.id)
+	}
+}
+
+// TestHeaderReadsRunnerLive: the header label comes from the runner's live
+// SessionLabel, so a rename made directly on the runner (not through /rename)
+// is reflected, and a stale cached sessionName cannot shadow it.
+func TestHeaderReadsRunnerLive(t *testing.T) {
+	r := &renameRunner{id: "20260101-120000", name: "from-runner"}
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r, SessionName: "stale-cache"}), tw, th)
+	v := m.View()
+	if !contains(v, "from-runner") {
+		t.Errorf("header should show the runner's live label:\n%s", v)
+	}
+	if contains(v, "stale-cache") {
+		t.Errorf("header should not show the stale cached name:\n%s", v)
 	}
 }

@@ -115,3 +115,21 @@ func TestChooseSessionResumeByName(t *testing.T) {
 		t.Error("resume banner should be set")
 	}
 }
+
+// TestResumeBannerShowsNameAndTitle: the resumed-session banner names which
+// session was resumed — its /rename name (or id) plus its title.
+func TestResumeBannerShowsNameAndTitle(t *testing.T) {
+	s := &session.Session{ID: "20260622-130000", Name: "kloo-lokal", Title: "rework tabs", Runs: 2, Updated: ts()}
+	got := resumeBanner(s)
+	for _, want := range []string{"resumed session", "kloo-lokal", "rework tabs", "2 run(s)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("resumeBanner = %q, want %q", got, want)
+		}
+	}
+	// An unnamed session falls back to its id, and the title is not duplicated
+	// when it is the same as the label.
+	plain := &session.Session{ID: "20260622-140000", Title: "plain", Runs: 1, Updated: ts()}
+	if got := resumeBanner(plain); !strings.Contains(got, "20260622-140000") || !strings.Contains(got, "plain") {
+		t.Errorf("unnamed banner = %q", got)
+	}
+}

@@ -83,11 +83,21 @@ shows the current session's name (or id) beside the model.
 
 ## What resuming gives the model
 
-On resume, kloo seeds the loop with the session's transcript plus a compact
-**outcome note** for each prior run (stop reason + error + failing-verify output).
-Working memory then folds older turns into a running summary while pinning the
-current task and re-reading the file under edit fresh — so even a small-context
-model stays anchored. See [docs/memory.md](memory.md) for how that packing works.
+On resume, kloo replays the session's **full saved transcript** in the TUI (the
+prompts, assistant prose and one-line tool summaries of every prior run) and
+seeds the loop with the session's carried conversation plus a compact **outcome
+note** for each prior run (stop reason + error + failing-verify output). A
+session saved by an older kloo, which has a display transcript but no model-facing
+carry, still reaches the model: the carried history is rebuilt from that
+transcript. Working memory then folds older turns into a running summary while
+pinning the current task and re-reading the file under edit fresh — so even a
+small-context model stays anchored. See [docs/memory.md](memory.md) for how that
+packing works.
+
+The resumed session is identified in the transcript banner — `resumed session ·
+<name-or-id> · <title> · N run(s) · last active <time>` — and its label appears in
+the TUI header beside the model, so it is always clear which conversation was
+resumed.
 
 ## Interaction with git checkpointing
 

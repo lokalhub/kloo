@@ -37,6 +37,8 @@ func (r *scriptRunner) RenameSession(string) (string, error) { return "", nil }
 
 func (r *scriptRunner) SessionID() string { return "" }
 
+func (r *scriptRunner) SessionLabel() string { return "" }
+
 // TestIntegrationFullRunFrame: a full synthetic run (stream → edit card →
 // run_command card → done) renders the integrated transcript + advanced status.
 func TestIntegrationFullRunFrame(t *testing.T) {

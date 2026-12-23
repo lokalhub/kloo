@@ -43,6 +43,8 @@ func (r *blockingRunner) RenameSession(string) (string, error) { return "", nil 
 
 func (r *blockingRunner) SessionID() string { return "" }
 
+func (r *blockingRunner) SessionLabel() string { return "" }
+
 // recordingRunner captures the model passed to Start (over a channel so the test
 // can read it without racing the run goroutine).
 type recordingRunner struct{ got chan string }
@@ -62,6 +64,8 @@ func (r *recordingRunner) MeasureResumed(context.Context) (agent.ContextGauge, b
 func (r *recordingRunner) RenameSession(string) (string, error) { return "", nil }
 
 func (r *recordingRunner) SessionID() string { return "" }
+
+func (r *recordingRunner) SessionLabel() string { return "" }
 
 type runtimeClient struct {
 	endpoint string
@@ -773,5 +777,43 @@ func TestMeasureResumedFallsBackToTranscript(t *testing.T) {
 	// so the next run persists the recap it actually produced.
 	if len(r.sess.Messages) != 0 {
 		t.Errorf("measurement must not mutate the session: messages=%d", len(r.sess.Messages))
+	}
+}
+
+// TestStartCarriesTranscriptWhenMessagesEmpty: a resumed session saved by an older
+// kloo (or one whose runs produced no recap) has a human-facing Transcript but an
+// empty model-facing Messages carry. Start must still seed the loop's
+// SessionHistory from that transcript — otherwise the model started blind even
+// though the conversation was replayed on screen.
+func TestStartCarriesTranscriptWhenMessagesEmpty(t *testing.T) {
+	root := t.TempDir()
+	ws, err := tools.NewWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := &agent.Loop{
+		Client:        proseClient{},
+		Adapter:       tools.NativeFCAdapter{},
+		Registry:      tools.NewRegistry(),
+		Root:          root,
+		ContextTokens: 8000,
+		System:        "you are kloo",
+	}
+	r := NewLoopRunner(loop, ws, 0)
+	r.setSend(func(tea.Msg) {})
+	sess := &session.Session{
+		ID: "legacy",
+		Transcript: []session.DisplayItem{
+			{Kind: "user", Text: "earlier task: read the repo"},
+			{Kind: "assistant", Text: "Outcome: summarised the layout."},
+		},
+	}
+	r.WithSession(nil, sess) // no store: in-memory only
+	r.Start(context.Background(), "follow up", RuntimeConfig{ContextTokens: 8000, NewClient: func(string, string, string) llm.LLMClient { return proseClient{} }}, ModeAuto, nil, nil)
+	if len(loop.SessionHistory) == 0 {
+		t.Fatal("Start should carry the transcript when the Messages carry is empty")
+	}
+	if loop.SessionHistory[0].Role != llm.RoleUser || !strings.Contains(loop.SessionHistory[0].Content, "earlier task") {
+		t.Errorf("carried history should start with the prior user turn: %+v", loop.SessionHistory)
 	}
 }

@@ -321,12 +321,18 @@ func (m Model) slashRename(arg string) Model {
 		"\n  resume it later with:  kloo --resume " + label})
 }
 
-// sessionLabel is the current session's display label: the /rename name when
-// known, else the runner's id (or "" with no session). Reads the runner live so
-// a rename made directly on the runner is reflected.
+// sessionLabel is the current session's display label: the runner's LIVE label
+// (the /rename name when set, else the id) when a runner is attached, falling
+// back to the Config-seeded name only when there is no runner (unit tests).
+// Reading the runner live — rather than a cached field — means a rename made
+// directly on the runner, or a resumed session's saved name, is always reflected
+// and the header can never go stale.
 func (m Model) sessionLabel() string {
 	if m.runner != nil {
-		if id := m.runner.SessionID(); id != "" && m.sessionName == "" {
+		if label := m.runner.SessionLabel(); label != "" {
+			return label
+		}
+		if id := m.runner.SessionID(); id != "" {
 			return id
 		}
 	}

@@ -80,4 +80,10 @@ type Runner interface {
 	// SessionID returns the id of the session this runner is attached to ("" when
 	// there is none), so /rename can report the current name.
 	SessionID() string
+
+	// SessionLabel returns the label shown in the header and /rename output: the
+	// user's /rename name when set, else the session id ("" with no session). It
+	// is read LIVE from the runner so a rename made directly on the runner (or a
+	// resumed session's saved name) is reflected without the TUI caching it.
+	SessionLabel() string
 }

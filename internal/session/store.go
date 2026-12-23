@@ -136,9 +136,13 @@ func ValidID(id string) bool {
 const maxIDLen = 64
 
 // Rename gives a session a new id, moving its file so the next launch can
-// --resume the new name. It is the durable half of /rename: the TUI updates the
-// in-memory session and calls this so the name survives a restart — which is the
-// whole point, since a restarted session re-associates by id.
+// --resume the new name.
+//
+// LEGACY: /rename no longer uses this. A rename now sets the session's NAME
+// (SetName) and leaves the id — the file name, and what the exit hint prints —
+// stable, so an older `--resume <id>` keeps working. Rename stays for callers
+// that want to move a session file to a new id (and for the tests that pin that
+// behaviour); it is not on the /rename path.
 //
 // Errors are returned, never swallowed: an invalid id, a collision with an
 // existing session, or a failed write must leave the OLD file intact so the

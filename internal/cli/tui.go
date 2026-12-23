@@ -338,9 +338,18 @@ func chooseSession(store *session.Store, cfg config.Config, verifyCmd, lintCmd s
 		Verify: verifyCmd, Lint: lintCmd, Created: now, Updated: now}, "", nil
 }
 
+// resumeBanner is the transcript line shown at the top of a resumed session: it
+// names WHICH session was resumed — the label (the /rename name when set, else
+// the id) — plus its run count, last-active time and the first-task title, so a
+// user who resumed the wrong one sees it immediately.
 func resumeBanner(s *session.Session) string {
-	return fmt.Sprintf("resumed session · %s · %d run(s) · last active %s",
-		titleOrSession(s), s.Runs, s.Updated.Format("Jan 2 15:04"))
+	label := s.Label()
+	title := strings.TrimSpace(s.Title)
+	line := fmt.Sprintf("resumed session · %s", label)
+	if title != "" && title != label {
+		line += " · " + title
+	}
+	return fmt.Sprintf("%s · %d run(s) · last active %s", line, s.Runs, s.Updated.Format("Jan 2 15:04"))
 }
 
 func titleOrSession(s *session.Session) string {

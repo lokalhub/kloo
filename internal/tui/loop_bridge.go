@@ -342,7 +342,17 @@ func (r *LoopRunner) Start(ctx context.Context, task string, runtime RuntimeConf
 	// model parrots a replayed assistant note and re-executes prior tool calls. A
 	// single user-role context recap (task + outcome + the reply) gives a follow-up
 	// what it needs without derailing the model.
-	r.loop.SessionHistory = r.session
+	//
+	// A resumed session saved by an older kloo (or one whose runs produced no recap)
+	// carries a human-facing Transcript but an empty Messages carry: without this
+	// fallback the model started blind even though the conversation was on screen.
+	// The transcript is the SAME bounded display log the TUI replays, mapped to
+	// user/assistant turns — not the raw tool observations.
+	carry := r.session
+	if len(carry) == 0 {
+		carry = r.transcriptAsHistory()
+	}
+	r.loop.SessionHistory = carry
 	// "continue" / "keep going" used to start a FRESH run whose only knowledge of the
 	// last one was the one-line recap ("Outcome: churn after 6 steps") — so the model
 	// re-derived the problem, often re-reading the same files, and sometimes redid
