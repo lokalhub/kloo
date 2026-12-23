@@ -40,6 +40,7 @@ var slashCommands = []slashCommand{
 	{name: "/clone", desc: "duplicate this session as a new branch", noArg: true},
 	{name: "/fork", desc: "branch this session from an earlier message"},
 	{name: "/new", desc: "start a fresh session", noArg: true},
+	{name: "/tree", desc: "list the session tree; /tree <n> switches to a session"},
 	{name: "/help", desc: "list commands and prompts", noArg: true},
 }
 

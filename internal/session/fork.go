@@ -171,6 +171,129 @@ func NewSession(src *Session, now time.Time, id string) *Session {
 	return sess
 }
 
+// TreeNode is one session in the lineage tree a workspace's sessions form:
+// the saved metadata (id, label, fork point) plus the children branched or
+// cloned from it. It is what /tree renders — the parent/child shape that
+// ParentID/ForkAt record — with the tree rooted at the topmost ancestor.
+type TreeNode struct {
+	ID       string
+	Name     string
+	Label    string // the /rename name when set, else the id
+	Title    string
+	Runs     int
+	ParentID string // the session this one was branched/cloned from ("" for a root)
+	ForkAt   int    // index into the PARENT's transcript where this branch starts (0 = start/clone)
+	Current  bool
+	// Children are the sessions whose ParentID is this node's ID, oldest first.
+	Children []*TreeNode
+}
+
+// Tree builds the lineage tree of sessions rooted at rootID from all saved
+// sessions, and returns the root node and the path from the root down to
+// rootID (empty when rootID is not among the sessions). The current session is
+// marked on its node. A session whose parent is not in the store (deleted or
+// hand-edited) is treated as a root; a parent cycle (a corrupt or hand-edited
+// file) is broken by refusing the attachment that would close it, so a bad
+// file can never loop.
+func Tree(all []*Session, rootID string) (*TreeNode, []*TreeNode) {
+	byID := make(map[string]*TreeNode, len(all))
+	nodes := make([]*TreeNode, 0, len(all))
+	for _, s := range all {
+		if s == nil {
+			continue
+		}
+		n := &TreeNode{
+			ID: s.ID, Name: s.Name, Label: s.Label(), Title: s.Title,
+			Runs: s.Runs, ParentID: s.ParentID, ForkAt: s.ForkAt, Current: s.ID == rootID,
+		}
+		byID[s.ID] = n
+		nodes = append(nodes, n)
+	}
+	// Refuse only the attachments that would close a cycle: walking up from
+	// the parent must not reach this node. A mutual pair (a↔b) has no valid
+	// root, so the later node stays a root of its own rather than looping.
+	for _, n := range nodes {
+		parent := byID[n.ParentID]
+		if parent == nil || parent == n {
+			continue
+		}
+		if reaches(parent, n, byID) {
+			continue
+		}
+		parent.Children = append(parent.Children, n)
+	}
+	// The root of the lineage is the topmost ancestor of rootID (the session's
+	// oldest parent), so /tree from any branch shows the whole family. The
+	// walk stops if it revisits a node — a mutual parent pair has no root.
+	var root *TreeNode
+	var path []*TreeNode
+	if cur := byID[rootID]; cur != nil {
+		root = cur
+		seen := map[*TreeNode]bool{root: true}
+		for root.ParentID != "" {
+			parent := byID[root.ParentID]
+			if parent == nil || seen[parent] {
+				break
+			}
+			seen[parent] = true
+			root = parent
+		}
+		path = findPath(root, cur)
+		if len(path) == 0 {
+			// The current node is not under the topmost ancestor (a cycle cut
+			// it off): show the current session as the root of its own view.
+			root = cur
+			path = []*TreeNode{cur}
+		}
+	}
+	if root == nil && len(nodes) > 0 {
+		// rootID is not in the store (unsaved session or deleted): still show
+		// the saved trees rather than nothing.
+		root = nodes[0]
+	}
+	return root, path
+}
+
+// reaches reports whether target is reachable from start by following the
+// parent links (used to refuse an attachment that would close a cycle).
+func reaches(start, target *TreeNode, byID map[string]*TreeNode) bool {
+	seen := map[*TreeNode]bool{}
+	for n := start; n != nil && !seen[n]; n = byID[n.ParentID] {
+		if n == target {
+			return true
+		}
+		seen[n] = true
+	}
+	return false
+}
+
+// findPath returns the chain root → target in the tree, or nil if target is
+// not under root.
+func findPath(root, target *TreeNode) []*TreeNode {
+	if root == nil || target == nil {
+		return nil
+	}
+	var path []*TreeNode
+	var walk func(n *TreeNode) bool
+	walk = func(n *TreeNode) bool {
+		path = append(path, n)
+		if n == target {
+			return true
+		}
+		for _, c := range n.Children {
+			if walk(c) {
+				return true
+			}
+		}
+		path = path[:len(path)-1]
+		return false
+	}
+	if walk(root) {
+		return path
+	}
+	return nil
+}
+
 // messagesFromTranscript maps display items to the model-facing carry: user
 // items become user messages, assistant/tool items become assistant messages
 // (a one-line tool summary is what the model saw as its own turn). Empty text

@@ -271,6 +271,14 @@ hint from overlapping even at 80×24.
   next task is the first turn of a new conversation; the session you left stays
   on disk and is still resumable with `kloo --resume <label>`. Refused while a
   run is active. See **[sessions.md](sessions.md#starting-fresh-new)**.
+- `/tree [n | id | name | parent | child]` — list the session lineage recorded
+  by `/clone` and `/fork` (parent/children, fork points, the current session
+  marked) and switch to a related session: `/tree <n>` picks the depth-first
+  position in the printed list, `/tree parent` and `/tree child` step along the
+  lineage, and an id or `/rename` name selects directly. Switching replaces the
+  visible transcript with the selected session's and resets the status
+  counters; it is refused while a run is active. See
+  **[sessions.md](sessions.md#session-tree-tree)**.
 - `/copy` — copy the last assistant reply to the clipboard (Pi parity; the slash
   twin of `Ctrl-Y`): the same `lastAssistantText()` source and the same OSC 52
   write, so tool-call syntax is stripped and the terminal needs OSC 52 support.

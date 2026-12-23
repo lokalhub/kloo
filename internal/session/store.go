@@ -88,6 +88,11 @@ type Meta struct {
 	Title   string
 	Runs    int
 	Updated time.Time
+	// ParentID/ForkAt carry the branch provenance (/fork, /clone) so listings
+	// and the /tree command can rebuild the lineage without loading every
+	// transcript. Empty/0 for a root session.
+	ParentID string
+	ForkAt   int
 }
 
 // Label is the human-facing label for a session: its name when set, else its id.
@@ -265,7 +270,7 @@ func (s *Store) List() ([]Meta, error) {
 		if err != nil {
 			continue
 		}
-		metas = append(metas, Meta{ID: sess.ID, Name: sess.Name, Title: sess.Title, Runs: sess.Runs, Updated: sess.Updated})
+		metas = append(metas, Meta{ID: sess.ID, Name: sess.Name, Title: sess.Title, Runs: sess.Runs, Updated: sess.Updated, ParentID: sess.ParentID, ForkAt: sess.ForkAt})
 	}
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
 	return metas, nil
@@ -273,6 +278,36 @@ func (s *Store) List() ([]Meta, error) {
 
 // Load reads a session by id.
 func (s *Store) Load(id string) (*Session, error) { return s.load(filepath.Join(s.dir, id+".json")) }
+
+// All loads every readable saved session (corrupt files skipped, like List),
+// sorted by creation time then id so a tree built from them is stable.
+func (s *Store) All() ([]*Session, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []*Session
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		sess, err := s.load(filepath.Join(s.dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		out = append(out, sess)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Created.Equal(out[j].Created) {
+			return out[i].Created.Before(out[j].Created)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
 
 // Resolve loads a session by id OR by its /rename name. The id is tried first
 // (it is the file name, so it is unambiguous); a name is matched against the

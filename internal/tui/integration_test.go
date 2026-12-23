@@ -56,6 +56,10 @@ func (r *scriptRunner) NewSession() (string, error) { return "", nil }
 
 func (r *scriptRunner) SessionInfo() (SessionInfo, bool) { return SessionInfo{}, false }
 
+func (r scriptRunner) Tree() (*session.TreeNode, []*session.TreeNode) { return nil, nil }
+
+func (r scriptRunner) SwitchSession(string) (string, error) { return "", nil }
+
 // TestIntegrationFullRunFrame: a full synthetic run (stream → edit card →
 // run_command card → done) renders the integrated transcript + advanced status.
 func TestIntegrationFullRunFrame(t *testing.T) {
