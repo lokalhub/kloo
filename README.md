@@ -75,7 +75,7 @@ kloo also remembers the conversation **across runs and restarts**, per workspace
 so follow-ups ("what's the issue?", "continue") resume with context. Sessions live
 in `{workspace}/.kloo/sessions/` (git-ignored automatically). Each `kloo` launch
 starts a **fresh** session; on exit it prints the session id so you can reopen it
-with `--resume <name-or-id>` (name it with `/rename`, list with `kloo sessions` or a bare `--resume`). See **[docs/sessions.md](docs/sessions.md)**.
+with `--resume <name-or-id>` (name it with `/rename`, list with `kloo sessions` or a bare `--resume`, export with `/export` or `kloo export`). See **[docs/sessions.md](docs/sessions.md)**.
 
 kloo is also an **MCP client**: declare external [MCP](https://modelcontextprotocol.io)
 servers in your profile and their tools join the vocabulary as namespaced
@@ -151,6 +151,8 @@ different profile with `/profile <path>`.
 | `kloo doctor [--json]` | Print the resolved, redacted config without starting a model, MCP, TUI, task loop, or verify command. |
 | `kloo probe [--json]` | Run cheap tool-call, temp edit, and JSON-only capability checks in a temporary workspace, and report the context window the endpoint advertises against the one kloo will use. |
 | `kloo tokens [--json] "<task>"` | Estimate whether a task prompt fits the resolved context window. Reads the task from the argument or `--file`; starts nothing. |
+| `kloo sessions` | List the saved sessions in this workspace (id, `/rename` name, runs, last active, title). |
+| `kloo export [name-or-id]` | Export a saved session as JSONL (default) or HTML (`--format`, `-o`); no name ⇒ the most recently updated session. |
 | `kloo "<task>"` | Run the autonomous loop non-interactively, streaming progress to stdout. |
 | `kloo --benchmark "<task>"` | Automation preset: task loop + JSON summary + stable exit codes. |
 

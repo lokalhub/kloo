@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/exp/teatest"
 
 	"github.com/lokalhub/kloo/internal/agent"
+	"github.com/lokalhub/kloo/internal/session"
 )
 
 // noopRunner is a Runner whose Start does nothing, so submitTask marks the model
@@ -29,6 +30,10 @@ func (noopRunner) RenameSession(string) (string, error) { return "", nil }
 func (noopRunner) SessionID() string { return "" }
 
 func (noopRunner) SessionLabel() string { return "" }
+
+func (noopRunner) ExportSession(string, session.ExportFormat) (string, error) {
+	return "", nil
+}
 
 // activeModel builds a sized, RUNNING model with a task, a pinned summary, and a
 // few activity entries — the C8 active-run state used by the frame goldens.

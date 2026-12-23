@@ -36,6 +36,10 @@ func (r gaugeRunner) SessionID() string { return "" }
 
 func (r gaugeRunner) SessionLabel() string { return "" }
 
+func (r gaugeRunner) ExportSession(string, session.ExportFormat) (string, error) {
+	return "", nil
+}
+
 // typeAndEnter types a line into the input and presses Enter.
 func typeAndEnter(m Model, line string) Model {
 	m = apply(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(line)})

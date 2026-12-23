@@ -33,6 +33,7 @@ var slashCommands = []slashCommand{
 	{name: "/skills", desc: "list loaded skills", noArg: true},
 	{name: "/prompts", desc: "list loaded prompt templates", noArg: true},
 	{name: "/rename", desc: "name this session (for --resume)"},
+	{name: "/export", desc: "export this session as JSONL/HTML"},
 	{name: "/help", desc: "list commands and prompts", noArg: true},
 }
 

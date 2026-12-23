@@ -12,6 +12,7 @@ import (
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/llm"
 	"github.com/lokalhub/kloo/internal/prompts"
+	"github.com/lokalhub/kloo/internal/session"
 	"github.com/lokalhub/kloo/internal/skills"
 )
 
@@ -130,6 +131,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashContext(), nil
 	case "/rename":
 		return m.slashRename(arg), nil
+	case "/export":
+		return m.slashExport(arg), nil
 	case "/compact":
 		return m.slashCompact(), nil
 	case "/skills":
@@ -321,6 +324,30 @@ func (m Model) slashRename(arg string) Model {
 	m.sessionName = label
 	return m.appendItem(infoItem{text: "session renamed: " + old + " → " + label +
 		"\n  resume it later with:  kloo --resume " + label})
+}
+
+// slashExport writes the current session as JSONL (default) or HTML — Pi
+// parity for /export [path]. The format is inferred from the path extension
+// (.html/.htm ⇒ HTML, anything else ⇒ JSONL); with no path it writes to
+// {workspace}/.kloo/exports/<label>.<ext>, under the self-ignored .kloo dir,
+// and prints the path so the user can open or share it. A failed write leaves
+// any existing file untouched and says why — an export must never cost the
+// session or overwrite a file with a partial one.
+func (m Model) slashExport(arg string) Model {
+	arg = strings.TrimSpace(arg)
+	if m.runner == nil {
+		return m.appendItem(infoItem{text: "/export: no session attached — nothing to export"})
+	}
+	path := arg
+	format := session.FormatJSONL
+	if path != "" {
+		format = session.FormatForPath(path)
+	}
+	written, err := m.runner.ExportSession(path, format)
+	if err != nil {
+		return m.appendItem(infoItem{text: "/export: " + oneLineErr(err)})
+	}
+	return m.appendItem(infoItem{text: "exported " + format.String() + ": " + written})
 }
 
 // sessionLabel is the current session's display label: the runner's LIVE label

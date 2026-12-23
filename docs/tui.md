@@ -226,6 +226,11 @@ hint from overlapping even at 80×24.
   picked up; one deleted since launch disappears from `/skills`, `/prompts`, the
   slash menu and the prompt. A failed reload (e.g. a malformed `profiles.json`)
   leaves the current skills, prompts and runtime intact and says why.
+- `/export [path]` — **write the current session** as JSONL (default) or HTML
+  and print the path written. The format is inferred from the path extension
+  (`.html`/`.htm` ⇒ HTML, anything else ⇒ JSONL); with no path it goes to
+  `{workspace}/.kloo/exports/<label>.<ext>` (under the self-ignored `.kloo`
+  dir). See **[sessions.md](sessions.md#exporting-a-session)**.
 - `/skills`, `/prompts`, `/help` — list loaded skills, prompt templates, and all
   commands (including prompt templates as `/<name>`). Prompt templates are `.md`
   files in `~/.kloo/prompts/` or `<cwd>/.kloo/prompts/` that expand `$1`, `$@`,

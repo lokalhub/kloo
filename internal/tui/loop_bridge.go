@@ -141,6 +141,29 @@ func (r *LoopRunner) SessionLabel() string {
 	return r.sess.Label()
 }
 
+// ExportSession writes the current session as JSONL or HTML and returns the
+// absolute path written. It is the /export command. The session rendered is the
+// one this launch is attached to (the same file the next --resume loads): the
+// in-memory Transcript is already folded into r.sess after each run, so an
+// export mid-session reflects the work done so far.
+//
+// path empty ⇒ the default {workspace}/.kloo/exports/<label>.<ext> (under the
+// self-ignored .kloo dir, so an export never lands in the user's repo). The
+// format is the caller's (the command infers it from the path extension).
+func (r *LoopRunner) ExportSession(path string, format session.ExportFormat) (string, error) {
+	if r == nil || r.sess == nil {
+		return "", fmt.Errorf("no session attached — nothing to export")
+	}
+	if path == "" {
+		root := ""
+		if r.ws.Root() != "" {
+			root = r.ws.Root()
+		}
+		path = session.ExportPath(root, r.sess, format)
+	}
+	return session.WriteExport(path, r.sess, format)
+}
+
 // WithSystemRebuilder attaches the /reload hook that rebuilds the loop's base
 // system prompt from freshly discovered skills (the <available_skills> index is
 // part of it), plus the counter that keeps Report.SkillsLoaded in step. Without
