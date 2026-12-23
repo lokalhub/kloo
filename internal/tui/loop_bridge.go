@@ -227,6 +227,38 @@ func (r *LoopRunner) ForkSession(at int) (string, error) {
 	return child.Label(), nil
 }
 
+// NewSession starts a FRESH session in this workspace and switches the runner
+// to it — the /new command: a new id, an empty transcript and an empty
+// model-facing carry, so the next task is the first turn of a new conversation
+// and the model is not seeded with the one just left. It is the in-session
+// counterpart of launching kloo with --new: no restart, no new process.
+//
+// The session left behind is NOT deleted or modified — its file stays exactly
+// as the last run wrote it, so it can still be resumed with --resume. The new
+// session is not saved until its first run completes (the same as a fresh
+// launch: a /new with no task leaves no clutter); it inherits the workspace
+// settings (verify/lint) and the model triple from the session being left.
+//
+// The loop is reset too (agent.Loop.ResetForNewSession): its SessionHistory and
+// last prompt gauge belong to the old conversation and would otherwise leak
+// into the new one. Returns the new session's label.
+func (r *LoopRunner) NewSession() (string, error) {
+	if r == nil || r.sess == nil {
+		return "", fmt.Errorf("no session attached — nothing to reset")
+	}
+	now := r.now()
+	id := session.NewID(now)
+	if r.store != nil {
+		id = r.store.FreshID(now)
+	}
+	fresh := session.NewSession(r.sess, now, id)
+	r.adoptSession(fresh)
+	if r.loop != nil {
+		r.loop.ResetForNewSession()
+	}
+	return fresh.Label(), nil
+}
+
 // SessionTranscript returns the current session's display transcript, so a
 // /clone or /fork can replace the TUI's visible conversation with the new
 // branch's. It is a copy (the caller must not mutate the session).
@@ -248,8 +280,8 @@ func (r *LoopRunner) ForkPoints() []session.ForkPoint {
 // adoptSession makes child the session this runner is attached to: the
 // in-memory carry is replaced with the child's (a fork must not keep the
 // parent's later turns), the loop's carried history is re-seeded, and the
-// last-run memo is cleared — a "continue" after a fork/clone must not resume
-// the parent's last run.
+// last-run memo is cleared — a "continue" after a fork/clone/new must not
+// resume the parent's last run.
 func (r *LoopRunner) adoptSession(child *session.Session) {
 	r.sess = child
 	r.session = append([]llm.Message{}, child.Messages...)
@@ -350,9 +382,9 @@ func (r *LoopRunner) MeasureResumed(ctx context.Context) (agent.ContextGauge, bo
 	// any task this launch — loop.SessionHistory is still empty and measuring it
 	// reported "no prompt assembled yet" even though the history was loaded. Seed the
 	// loop from the runner's carry first, so the measurement sees what resume loaded.
-	if len(r.session) > 0 {
-		r.loop.SessionHistory = r.session
-	}
+	// An EMPTY carry means a fresh session (or /new): the loop's history is cleared
+	// too, so a stale SessionHistory from the previous conversation is never measured.
+	r.loop.SessionHistory = r.session
 	if len(r.loop.SessionHistory) == 0 {
 		// A session saved by an older kloo (or one whose runs produced no recap)
 		// carries a human-facing Transcript but no model-facing Messages. The

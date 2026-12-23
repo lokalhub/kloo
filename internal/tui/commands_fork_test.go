@@ -62,6 +62,20 @@ func (r *forkRunner) ForkSession(at int) (string, error) {
 
 func (r *forkRunner) ForkPoints() []session.ForkPoint { return session.ForkPoints(r.sess) }
 
+// NewSession switches the fake to a FRESH session (new id, empty transcript and
+// carry) and records the call, so /new can be exercised alongside clone/fork.
+func (r *forkRunner) NewSession() (string, error) {
+	r.newCalls++
+	if r.newErr != nil {
+		return r.sessionLabelOrID(), r.newErr
+	}
+	fresh := session.NewSession(r.sess, time.Date(2026, 6, 22, 14, 0, 0, 0, time.UTC), "new-session-id")
+	r.sess = fresh
+	r.id = fresh.ID
+	r.name = ""
+	return fresh.Label(), nil
+}
+
 func (r *forkRunner) SessionTranscript() []session.DisplayItem {
 	if r.sess == nil {
 		return nil

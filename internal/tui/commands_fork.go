@@ -77,6 +77,60 @@ func (m Model) slashFork(arg string) Model {
 	return m.appendItem(infoItem{text: msg})
 }
 
+// slashNew starts a FRESH session without restarting kloo (/new — Pi parity;
+// the in-session counterpart of `kloo --new`). The runner mints a new id and
+// empties the transcript and the model-facing carry, the loop drops its carried
+// history and prompt gauge, and the visible conversation is cleared back to the
+// splash banner — so the next task is the first turn of a new conversation and
+// the model is not seeded with the one just left. The session being left stays
+// on disk untouched (resume it later with --resume <label>).
+//
+// A run in flight owns the shared Loop's hooks, so /new refuses while one is
+// active rather than racing it; the user presses Esc first (the same rule a
+// second task submission follows). With no runner attached it is a clear
+// notice, not a panic.
+func (m Model) slashNew() Model {
+	if m.runner == nil {
+		return m.appendItem(infoItem{text: "/new: no session attached — nothing to reset"})
+	}
+	if m.running || m.abandoned {
+		return m.appendItem(infoItem{text: "/new: a run is still active — press Esc to interrupt it first, then /new"})
+	}
+	old := m.sessionLabel()
+	label, err := m.runner.NewSession()
+	if err != nil {
+		return m.appendItem(infoItem{text: "/new: " + oneLineErr(err) + "\n  session is still " + old})
+	}
+	m.sessionName = label
+	m = m.clearTranscript()
+	msg := "new session: " + label
+	if old != "" {
+		msg += "  (was " + old + ")"
+	}
+	msg += "\n  starting fresh — the previous session is still saved; resume it with:  kloo --resume " + old
+	return m.appendItem(infoItem{text: msg})
+}
+
+// clearTranscript empties the visible conversation for /new and shows the
+// splash banner again, the same way a fresh launch opens. Unlike
+// replaceTranscript (which re-renders a branch), there is nothing to replay:
+// the new session has no turns yet. The banner is the boundary line so the
+// screen visibly belongs to a new session rather than looking like a cleared
+// buffer.
+func (m Model) clearTranscript() Model {
+	m.transcript = nil
+	m.streamIdx = -1
+	m.latestSummary = ""
+	m.activityLog = nil
+	m.userRequest = ""
+	m.activity = ""
+	if m.vpReady {
+		m.vp.SetContent("")
+		m.vp.GotoBottom()
+	}
+	return m.appendItem(infoItem{text: renderBrandBanner(m.version, localeSupportsUTF8(m.getenv))})
+}
+
 // replaceTranscript swaps the visible conversation for the session's display
 // transcript after a /clone or /fork switched sessions. The TUI's transcript
 // holds rendered blocks (user/assistant/tool); re-rendering the new session's

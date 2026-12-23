@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lokalhub/kloo/internal/llm"
 )
 
 func forkSample() *Session {
@@ -226,5 +228,43 @@ func TestForkFieldsBackCompat(t *testing.T) {
 	}
 	if got.ParentID != "" || got.ForkAt != 0 {
 		t.Errorf("legacy session should be a root: %+v", got)
+	}
+}
+
+// NewSession makes a fresh, empty session: a new id, no name, no transcript and
+// no model-facing carry, and no parent — the /new command. The workspace
+// settings that make a session a kloo session in this project (verify/lint and
+// the model triple) are inherited so a fresh session does not silently lose
+// the project's verify command or the model the user switched to.
+func TestNewSessionIsEmptyAndInheritsWorkspaceSettings(t *testing.T) {
+	now := time.Date(2026, 6, 22, 14, 0, 0, 0, time.UTC)
+	src := forkSample()
+	src.Model, src.Provider, src.Endpoint = "m", "prov", "http://x/v1"
+	src.Verify, src.Lint = "go test ./...", "gofmt -l ."
+	src.Messages = []llm.Message{{Role: llm.RoleUser, Content: "carried"}}
+
+	fresh := NewSession(src, now, "20260622-140000")
+	if fresh.ID != "20260622-140000" || fresh.Name != "" {
+		t.Errorf("fresh session = %q/%q, want new id and no name", fresh.ID, fresh.Name)
+	}
+	if len(fresh.Transcript) != 0 || len(fresh.Messages) != 0 || fresh.Runs != 0 {
+		t.Errorf("fresh session must be empty: transcript=%d messages=%d runs=%d",
+			len(fresh.Transcript), len(fresh.Messages), fresh.Runs)
+	}
+	if fresh.ParentID != "" || fresh.ForkAt != 0 || fresh.Title != "" {
+		t.Errorf("fresh session must not inherit provenance/title: %+v", fresh)
+	}
+	if fresh.Model != "m" || fresh.Provider != "prov" || fresh.Endpoint != "http://x/v1" {
+		t.Errorf("fresh session should inherit the model triple: %+v", fresh)
+	}
+	if fresh.Verify != "go test ./..." || fresh.Lint != "gofmt -l ." {
+		t.Errorf("fresh session should inherit verify/lint: %q/%q", fresh.Verify, fresh.Lint)
+	}
+	if !fresh.Created.Equal(now) || !fresh.Updated.Equal(now) {
+		t.Errorf("fresh session timestamps = %v/%v, want %v", fresh.Created, fresh.Updated, now)
+	}
+	// A nil source (no previous session) still yields a usable empty session.
+	if bare := NewSession(nil, now, "x"); bare == nil || bare.ID != "x" || len(bare.Transcript) != 0 {
+		t.Errorf("NewSession(nil) = %+v", bare)
 	}
 }
