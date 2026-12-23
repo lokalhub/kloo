@@ -464,9 +464,11 @@ func (m Model) submitTask(line string) (tea.Model, tea.Cmd) {
 	m.images = nil
 	// C8: start a fresh compact activity log + summary for the run (the full
 	// transcript still records everything, including the request itself).
+	// The Latest anchor is the user's latest request (not assistant prose); it
+	// stays put for the whole run even after the model starts talking.
+	m.userRequest = task
 	m.latestSummary = ""
 	m.activityLog = nil
-	m.frozenSummaryText = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.running = true

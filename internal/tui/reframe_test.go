@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // headerLine returns the content line of the rendered header (between borders).
@@ -53,6 +56,120 @@ func TestThinkingLineActivity(t *testing.T) {
 	}
 	if !strings.Contains(line, "14.4k tok") || strings.Contains(line, "0 tok") {
 		t.Errorf("thinking line missing live token count: %q", line)
+	}
+}
+
+// TestThinkingLineCarriesLatestProse: when the agent has spoken, the thinking
+// line shows its latest prose as progress detail (the "Latest:" anchor is the
+// user's request). The prose replaces the tool-activity phrase — the phrase is
+// cleared on each progressMsg, so it would be stale — and the metadata stays.
+func TestThinkingLineCarriesLatestProse(t *testing.T) {
+	cases := []struct {
+		name    string
+		msgs    []tea.Msg
+		want    string
+		notWant string
+	}{
+		{
+			name: "prose replaces the stale activity phrase",
+			msgs: []tea.Msg{
+				toolEventMsg{Name: "run_command", Command: "npm run build", ExitCode: 0},
+				progressMsg{Tokens: 14400, MaxTokens: 200000},
+				streamDeltaMsg{Content: "Build passes."},
+				streamDoneMsg{},
+			},
+			want:    "Build passes.",
+			notWant: "running npm run build",
+		},
+		{
+			name: "no prose falls back to the activity phrase",
+			msgs: []tea.Msg{
+				progressMsg{Tokens: 14400, MaxTokens: 200000},
+				toolEventMsg{Name: "run_command", Command: "npm run build", ExitCode: 0},
+			},
+			want: "running npm run build",
+		},
+		{
+			name: "whitespace and newlines in prose are collapsed",
+			msgs: []tea.Msg{
+				progressMsg{Tokens: 14400, MaxTokens: 200000},
+				streamDeltaMsg{Content: "line one\n  line two\tthree"},
+				streamDoneMsg{},
+			},
+			want: "line one line two three",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sized(New(Config{Model: "test-model", MaxSteps: 80, MaxTokens: 200000}), tw, th)
+			m = apply(m, tc.msgs...)
+			m.running = true
+			m.verb = "Percolating"
+			m.spinFrame = 0
+			m.runStart = time.Now().Add(-12 * time.Second)
+			line := m.renderThinking()
+			if !strings.Contains(line, tc.want) {
+				t.Errorf("thinking line missing %q: %q", tc.want, line)
+			}
+			if tc.notWant != "" && strings.Contains(line, tc.notWant) {
+				t.Errorf("thinking line should not carry %q: %q", tc.notWant, line)
+			}
+			for _, meta := range []string{"12s", "14.4k tok", "esc to interrupt"} {
+				if !strings.Contains(line, meta) {
+					t.Errorf("thinking line lost metadata %q: %q", meta, line)
+				}
+			}
+		})
+	}
+}
+
+// TestThinkingLineProseClippedToWidth: a long prose line is clipped so the
+// elapsed/token/hint metadata always stays on screen (the line is rendered
+// through truncate(m.width), so an unbounded prose would cut the metadata off).
+func TestThinkingLineProseClippedToWidth(t *testing.T) {
+	long := strings.Repeat("the quick brown fox jumps over the lazy dog. ", 8)
+	m := sized(New(Config{Model: "test-model", MaxSteps: 80, MaxTokens: 200000}), 100, th)
+	m = apply(m, progressMsg{Tokens: 14400, MaxTokens: 200000}, streamDeltaMsg{Content: long}, streamDoneMsg{})
+	m.running = true
+	m.verb = "Cooking"
+	m.runStart = time.Now().Add(-12 * time.Second)
+
+	line := m.renderThinking()
+	if w := lipgloss.Width(line); w > 100 {
+		t.Errorf("thinking line is %d columns, want <= 100: %q", w, line)
+	}
+	for _, meta := range []string{"12s", "14.4k tok", "esc to interrupt"} {
+		if !strings.Contains(line, meta) {
+			t.Errorf("long prose pushed metadata %q off the line: %q", meta, line)
+		}
+	}
+	if !strings.Contains(line, "…") {
+		t.Errorf("long prose should be clipped with an ellipsis: %q", line)
+	}
+}
+
+// TestThinkingProseBounded: the prose segment is rune-safe and capped.
+func TestThinkingProseBounded(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		max  int
+		want string
+	}{
+		{"empty in empty out", "", 80, ""},
+		{"zero room", "hello", 0, ""},
+		{"short prose kept whole", "hello world", 80, "hello world"},
+		{"collapses whitespace", "a\n b\t c", 80, "a b c"},
+		{"clipped with ellipsis", "abcdefghij", 5, "abcd…"},
+		{"one rune room", "abcdef", 1, "…"},
+		{"multibyte clipped on a rune boundary", "héllo wörld", 5, "héll…"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := thinkingProse(tc.in, tc.max); got != tc.want {
+				t.Errorf("thinkingProse(%q, %d) = %q, want %q", tc.in, tc.max, got, tc.want)
+			}
+		})
 	}
 }
 

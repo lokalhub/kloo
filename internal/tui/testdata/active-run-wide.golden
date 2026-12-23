@@ -27,8 +27,8 @@ k> kloo — autonomous coding for small local models
 │ ⌘ run_command  go test ./internal/tools    exit 1 ✗                                                                │
 │   FAIL                                                                                                             │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-Latest: Scope checks are wired before writes; fixing read-only precedence test.
-⠋ Cooking…  running go test ./internal/tools · 12s · 14.4k tok · esc to interrupt
+Latest: add per-file scope enforcement without weakening the workspace jail
+⠋ Cooking…  Scope checks are wired before writes; fixing read-only precedence test. · 12s · 14.4k tok · esc to interrupt
 
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │k> type a task…                                                                                                       │

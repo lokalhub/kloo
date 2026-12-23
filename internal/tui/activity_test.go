@@ -59,11 +59,11 @@ func TestActiveRunFrameStandard(t *testing.T) {
 	v := m.View()
 	requireGolden(t, "active-run.golden", v)
 	for _, want := range []string{
-		"Latest: Scope checks are wired", // pinned latest assistant summary
-		"✎ internal/tools/scope.go",      // edit card (the one display of the edit)
-		"⌘ run_command",                  // run card (the one display of the command)
-		"> type a task",                  // input still present
-		"Esc/Ctrl-C interrupt",           // hint still present
+		"Latest: add per-file scope enforcement", // pinned anchor: the user's latest request
+		"✎ internal/tools/scope.go",              // edit card (the one display of the edit)
+		"⌘ run_command",                          // run card (the one display of the command)
+		"> type a task",                          // input still present
+		"Esc/Ctrl-C interrupt",                   // hint still present
 	} {
 		if !contains(v, want) {
 			t.Errorf("active frame missing %q:\n%s", want, v)
@@ -91,7 +91,7 @@ func TestActiveRunFrameSmall(t *testing.T) {
 	if lines := strings.Count(v, "\n") + 1; lines > 24 {
 		t.Fatalf("active frame at 80x24 is %d lines (must be ≤ 24):\n%s", lines, v)
 	}
-	for _, want := range []string{"Latest:", "> type a task", "Esc/Ctrl-C interrupt"} {
+	for _, want := range []string{"Latest: add per-file scope enforcement", "> type a task", "Esc/Ctrl-C interrupt"} {
 		if !contains(v, want) {
 			t.Errorf("small active frame missing %q:\n%s", want, v)
 		}
@@ -117,7 +117,7 @@ func TestActiveRunNoColor(t *testing.T) {
 	if strings.Contains(v, "\x1b[") {
 		t.Fatalf("active frame must carry no ANSI escapes under NO_COLOR/ascii:\n%q", v)
 	}
-	for _, want := range []string{"Latest:", "✎ internal/tools/scope.go", "⌘ run_command"} {
+	for _, want := range []string{"Latest: add per-file scope enforcement", "✎ internal/tools/scope.go", "⌘ run_command"} {
 		if !contains(v, want) {
 			t.Errorf("no-color active frame missing %q:\n%s", want, v)
 		}
@@ -196,4 +196,123 @@ func TestActiveRunViaProgram(t *testing.T) {
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(3*time.Second))
+}
+
+// TestLatestAnchorIsTheUserRequest: the pinned "Latest:" line anchors on the user's
+// latest message for the whole run — assistant prose (thinking / "I'll start by
+// reading...") is progress detail, never the anchor.
+func TestLatestAnchorIsTheUserRequest(t *testing.T) {
+	cases := []struct {
+		name    string
+		msgs    []tea.Msg
+		want    string
+		notWant string
+	}{
+		{
+			name: "assistant thinking does not replace the user request",
+			msgs: []tea.Msg{
+				submitTaskMsg{task: "fix the flaky scope test"},
+				streamDeltaMsg{Content: "I'll start by reading the brief and the failing test."},
+				streamDoneMsg{},
+			},
+			want:    "Latest: fix the flaky scope test",
+			notWant: "I'll start by reading",
+		},
+		{
+			name: "assistant prose after a tool call does not replace the anchor",
+			msgs: []tea.Msg{
+				submitTaskMsg{task: "fix the flaky scope test"},
+				streamDeltaMsg{Content: "Reading the file first."},
+				streamDoneMsg{},
+				toolEventMsg{Name: "read_file", Summary: "internal/tools/scope.go"},
+				streamDeltaMsg{Content: "Now editing it."},
+				streamDoneMsg{},
+			},
+			want:    "Latest: fix the flaky scope test",
+			notWant: "Now editing it",
+		},
+		{
+			name: "the anchor is condensed to one line",
+			msgs: []tea.Msg{
+				submitTaskMsg{task: "first line\nsecond line\tthird"},
+			},
+			want: "Latest: first line second line third",
+		},
+		{
+			name: "a run with no request shows no anchor (no assistant fallback)",
+			msgs: []tea.Msg{
+				streamDeltaMsg{Content: "thinking out loud"},
+				streamDoneMsg{},
+			},
+			notWant: "Latest:",
+		},
+		{
+			name: "a new run re-anchors on its own request",
+			msgs: []tea.Msg{
+				submitTaskMsg{task: "first request"},
+				reportMsg{Reason: "success", Steps: 1, Tokens: 100, MaxTokens: 8000},
+				submitTaskMsg{task: "second request"},
+			},
+			want:    "Latest: second request",
+			notWant: "first request",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sized(New(Config{Model: "test-model", Effort: "medium", MaxSteps: 500, MaxTokens: 200000, Runner: noopRunner{}}), tw, 44)
+			m = apply(m, tc.msgs...)
+			rr := m.renderRunningRegions()
+			if tc.want != "" && !contains(rr, tc.want) {
+				t.Errorf("running regions missing anchor %q:\n%s", tc.want, rr)
+			}
+			if tc.notWant != "" && contains(rr, tc.notWant) {
+				t.Errorf("running regions must not contain %q:\n%s", tc.notWant, rr)
+			}
+			if tc.want == "" && contains(rr, "Latest:") {
+				t.Errorf("running regions should have no anchor:\n%s", rr)
+			}
+		})
+	}
+}
+
+// TestLatestAnchorIsNotTheThinkingLine: the agent's last thinking/prose stays
+// visible as progress detail on the THINKING LINE itself (not the transcript, not
+// the "Latest:" anchor). The thinking line must carry the prose — checking the
+// whole View would pass on the transcript copy alone.
+func TestLatestAnchorIsNotTheThinkingLine(t *testing.T) {
+	m := sized(New(Config{Model: "test-model", Effort: "medium", MaxSteps: 500, MaxTokens: 200000, Runner: noopRunner{}}), tw, 44)
+	m = apply(m,
+		submitTaskMsg{task: "add a --dry-run flag"},
+		progressMsg{Model: "test-model", Step: 1, MaxSteps: 500, Tokens: 1200, MaxTokens: 200000},
+		streamDeltaMsg{Content: "I'll start by reading the CLI entrypoint."},
+		streamDoneMsg{},
+	)
+	m.verb = "Cooking"
+	m.runStart = time.Now().Add(-12 * time.Second)
+
+	// The anchor is the user's request.
+	if got := m.latestAnchor(); got != "add a --dry-run flag" {
+		t.Errorf("anchor = %q, want the user's request", got)
+	}
+	rr := m.renderRunningRegions()
+	if !contains(rr, "Latest: add a --dry-run flag") {
+		t.Errorf("running regions missing user anchor:\n%s", rr)
+	}
+	if contains(rr, "I'll start by reading") {
+		t.Errorf("assistant prose must not be the Latest anchor:\n%s", rr)
+	}
+
+	// The prose is on the thinking line (the line renderThinking produces).
+	line := m.renderThinking()
+	if !contains(line, "I'll start by reading the CLI entrypoint.") {
+		t.Errorf("thinking line should carry the agent's latest prose as progress detail: %q", line)
+	}
+	for _, want := range []string{"12s", "1.2k tok", "esc to interrupt"} {
+		if !contains(line, want) {
+			t.Errorf("thinking line lost metadata %q when carrying prose: %q", want, line)
+		}
+	}
+	if contains(line, "Latest:") {
+		t.Errorf("thinking line must not repeat the Latest anchor: %q", line)
+	}
 }

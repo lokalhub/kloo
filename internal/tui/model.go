@@ -69,7 +69,14 @@ type Model struct {
 	activity string
 
 	// C8 active-run visibility (view.go renderRunningRegions):
-	//   latestSummary — the latest finalized assistant prose line, pinned above input.
+	//   userRequest   — the latest user message, pinned as the "Latest:" anchor for
+	//                   the whole run (one line, so a long request does not eat the
+	//                   region). The user's request is what the run is *about*; an
+	//                   assistant "I'll start by reading…" line is progress, not the
+	//                   anchor, and would replace the user's context the moment the
+	//                   model says anything.
+	//   latestSummary — the latest finalized assistant prose line, shown only as
+	//                   progress detail while the run is in flight (never the anchor).
 	//   activityLog   — a compact rolling log of per-tool/step entries (last few shown).
 	// All are display-only, derived from existing loop signals; the full transcript
 	// still records every card and assistant turn.
@@ -77,12 +84,11 @@ type Model struct {
 	// There was an activeTask field here, pinned as a "Task: <request>" header. It
 	// restated the transcript's own "you: <request>" line, so it was removed along
 	// with the header; the request is in the transcript, which is where it belongs.
+	// The Latest anchor now carries the same request text, but as the pinned anchor
+	// the user needs when a long run scrolls their "you:" line out of view.
+	userRequest   string
 	latestSummary string
 	activityLog   []activityEntry
-	// frozenSummaryText latches latestSummary at the first tool call of a run, so
-	// the pinned "Latest:" line keeps showing the prose the user was reading while
-	// tool cards scroll it out of the transcript (see frozenSummary in activity.go).
-	frozenSummaryText string
 	// expanded toggles full vs truncated run-command output (ctrl+o, task 03).
 	expanded bool
 	// verbose shows kloo's own numbers — step/token counters in the header, the

@@ -87,34 +87,14 @@ func summaryLine(content string) string {
 	return s
 }
 
-// frozenSummary is the pinned "Latest:" text shown while a run is in flight.
+// latestAnchor returns the pinned "Latest:" anchor shown while a run is in flight.
 //
-// Before the first tool call it is the live assistant prose (m.latestSummary),
-// which is what the user wants to read while kloo thinks. Once the run starts
-// executing tools, the transcript grows by a card per tool result and the
-// viewport is bottom-anchored, so the prose scrolls away — and the pin kept
-// tracking each *new* post-tool message, so the text the user was reading was
-// gone by the next frame ("the prompt goes and I no longer have the context of
-// the response"). After the first tool we stop updating and keep showing the
-// last pre-tool prose: the frozen anchor stays put for the rest of the run.
-// Falls back to the live summary when the run began with a tool call (nothing
-// was frozen yet), so the region is never worse than it used to be.
-func (m Model) frozenSummary() string {
-	if m.frozenSummaryText != "" {
-		return m.frozenSummaryText
-	}
-	return m.latestSummary
-}
-
-// freezeSummary latches the current assistant prose as the pinned summary, so
-// later messages cannot replace it during this run. Called on the first tool
-// event of a run; a no-op when nothing has been said yet (the run opened with a
-// tool call) or when it is already latched.
-func (m *Model) freezeSummary() {
-	if m.frozenSummaryText != "" {
-		return
-	}
-	if s := strings.TrimSpace(m.latestSummary); s != "" {
-		m.frozenSummaryText = s
-	}
+// It is the USER'S latest message, not the agent's last thinking/prose line: the
+// anchor answers "what am I waiting for?", and an assistant "I'll start by reading
+// the brief…" is progress detail, not the request. The user's line is condensed to
+// one line so a long request cannot eat the active-run region; empty when a run was
+// started without a request (e.g. a test/model constructed mid-run), so the region
+// stays hidden rather than showing a stale assistant line as the anchor.
+func (m Model) latestAnchor() string {
+	return strings.Join(strings.Fields(m.userRequest), " ")
 }
