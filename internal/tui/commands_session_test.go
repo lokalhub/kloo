@@ -146,6 +146,78 @@ func TestSlashSessionRealRunnerReportsTokens(t *testing.T) {
 	}
 }
 
+// Token usage is per-session: a run in one session must not leak into the
+// /session figures of the session /new, /clone or /fork switches to.
+func TestSessionTokensResetOnSessionSwitch(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
+	build := func() (*LoopRunner, *agent.Loop) {
+		root := t.TempDir()
+		ws, err := tools.NewWorkspace(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loop := &agent.Loop{
+			Client:        proseClient{},
+			Adapter:       tools.NativeFCAdapter{},
+			Registry:      tools.NewRegistry(),
+			Root:          root,
+			ContextTokens: 8000,
+			System:        "you are kloo",
+			Budget:        agent.NewBudget(config.Config{MaxSteps: 5, MaxContextTokens: 8000}, nil),
+			Churn:         agent.NewChurnDetector(3),
+		}
+		store := session.NewStore(root)
+		now := time.Date(2026, 6, 22, 13, 0, 0, 0, time.UTC)
+		s := forkSampleSession()
+		s.Created, s.Updated = now, now
+		if err := store.Save(s); err != nil {
+			t.Fatal(err)
+		}
+		r := NewLoopRunner(loop, ws, 0).WithSession(store, s)
+		r.now = func() time.Time { return now }
+		r.setSend(func(tea.Msg) {})
+		return r, loop
+	}
+	const task = "say hi"
+	run := func(r *LoopRunner) {
+		r.Start(context.Background(), task, RuntimeConfig{ContextTokens: 8000, NewClient: func(string, string, string) llm.LLMClient { return proseClient{} }}, ModeAuto, nil, nil)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		switch_ func(r *LoopRunner) (string, error)
+	}{
+		{"new", func(r *LoopRunner) (string, error) { return r.NewSession() }},
+		{"clone", func(r *LoopRunner) (string, error) { return r.CloneSession() }},
+		{"fork", func(r *LoopRunner) (string, error) { return r.ForkSession(0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := build()
+			run(r)
+			before, ok := r.SessionInfo()
+			if !ok || !before.HasTokens || before.TokensUsed <= 0 {
+				t.Fatalf("setup: tokens should be recorded after a run: %+v ok=%v", before, ok)
+			}
+			if _, err := tc.switch_(r); err != nil {
+				t.Fatalf("switch: %v", err)
+			}
+			info, ok := r.SessionInfo()
+			if !ok {
+				t.Fatal("SessionInfo after switch should be ok")
+			}
+			if info.TokensUsed != 0 || info.HasTokens {
+				t.Errorf("after /%s the new session inherited token spend: %+v (was %d)", tc.name, info, before.TokensUsed)
+			}
+			m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+			m = typeAndEnter(m, "/session")
+			got := m.transcript[len(m.transcript)-1].(infoItem).text
+			if !strings.Contains(got, "none measured this launch") || strings.Contains(got, "used this launch") {
+				t.Errorf("after /%s /session should say none measured this launch:\n%s", tc.name, got)
+			}
+		})
+	}
+}
+
 // /session is in the slash-command catalogue and Enter in the menu runs it.
 func TestSlashSessionInMenuAndEnterRuns(t *testing.T) {
 	m := typeRunes(newSized(), "/ses")
