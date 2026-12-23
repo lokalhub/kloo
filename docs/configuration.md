@@ -249,6 +249,7 @@ churn detection as the primary guard).
 | `--benchmark` | `false` | Automation preset: task loop, final `KLOO_RESULT_JSON`, and stable benchmark exit codes. Requires a task argument. |
 | `--json` | `false` | Emit a final `KLOO_RESULT_JSON ...` line for scripts and benchmarks. |
 | `--json-only` | `false` | Require the final assistant answer to be one valid JSON value only. If the final answer contains prose, code fences, or trailing text, kloo reports a recoverable error in the human report and JSON summary. Existing model-call failures are preserved. |
+| `--events` | `false` | Emit a JSONL event stream instead of the human log: a session header, then per-step / per-message / per-tool / retry events, then a terminal `result` event. Also spelled `--mode json` (Pi parity). See [JSON event stream](#json-event-stream---events--mode-json). |
 | `--status-file` | _(unset)_ | After each visible TUI run completes, write the same structured result shape as `KLOO_RESULT_JSON` to this path. Write failures are shown in the TUI and do not leak bearer tokens. |
 | `--llm-max-retries` | `2` | Extra model-call retry attempts after the first. Set `0` for no retry attempts. |
 | `--llm-retry-codes` | `408,429,500,502,503,504` | HTTP status codes retried for model calls. Deterministic 400/401/403/404 failures are not retried unless explicitly listed. |
@@ -1279,6 +1280,51 @@ kloo --status-file /tmp/kloo-result.json
 The write uses the normal OS path permissions and errors. A failure such as a
 missing directory or permission denial is reported visibly in the TUI; the run
 itself still completes.
+
+### JSON event stream (`--events` / `--mode json`)
+
+`--json` prints ONE line at the end of a run. `--events` (or the Pi-compatible
+spelling `--mode json`) instead prints a **JSONL event stream** as the run
+progresses — one JSON object per line, with no human log interleaved:
+
+```sh
+kloo --events "fix the failing test" | jq -c 'select(.type=="tool_call")'
+kloo --mode json "fix the failing test" | jq -c 'select(.type=="result")'
+```
+
+The first line is always the `session` header and the last is always the
+`result`; every line in between is one event. The event types are:
+
+| `type` | When | Key fields |
+|---|---|---|
+| `session` | Once, first | `version`, `model`, `endpoint`, `task`, `ctx` |
+| `step` | Each loop step | `step`, `max_steps`, `tokens`, `max_tokens` |
+| `message` | One settled assistant turn (before its tool call, or the terminal `finish` reply) | `step`, `role`, `content`, `reasoning` |
+| `tool_call` | Before a tool is dispatched | `step`, `tool`, `args` |
+| `tool_result` | After dispatch | `step`, `tool`, `output`, `stderr`, `exit_code`, `timed_out`, `error` |
+| `retry` | A transient model-call failure is about to be retried | `attempt`, `max_retries`, `wait_ms`, `error` |
+| `subagent` | A delegated child finishes | `steps`, `reason`, `error` |
+| `result` | Once, last | `result`: `{reason, success, steps, tokens, elapsed_seconds, summary, failure_code, error}` |
+
+Every event carries `type` and a UTC `time` (`RFC3339Nano`). `step` is the
+1-based loop step the event belongs to (absent on the `session` and `result`
+lines). The `result` payload is built from the same summary `--json` prints, so
+a stream consumer and a `KLOO_RESULT_JSON` consumer see the same verdict.
+
+The stream is a view of the loop's existing hooks (the same ones the human log
+and the TUI use), so it cannot drift from what the run actually did. It is
+headless-only: a run with no task argument still opens the TUI. `--events` and
+`--json` are independent — `--json` still adds its `KLOO_RESULT_JSON` line at
+the end, and `--events` still emits the `result` event.
+
+```jsonl
+{"type":"session","time":"...","version":"kloo 0.1.0","model":"qwen2.5-coder","endpoint":"http://localhost:8080/v1","task":"fix the failing test","ctx":8000}
+{"type":"step","time":"...","step":1,"max_steps":40,"max_tokens":200000}
+{"type":"message","time":"...","step":1,"role":"assistant"}
+{"type":"tool_call","time":"...","step":1,"tool":"read_file","args":{"path":"app.go"}}
+{"type":"tool_result","time":"...","step":1,"tool":"read_file","output":"package app\n..."}
+{"type":"result","time":"...","step":2,"result":{"reason":"success","success":true,"steps":2,"tokens":412,"elapsed_seconds":1.2,"summary":"fixed"}}
+```
 
 ## Project instructions (`AGENTS.md`)
 

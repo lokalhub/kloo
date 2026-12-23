@@ -183,6 +183,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 		flagPrompts          []string
 		flagJSON             bool
 		flagJSONOnly         bool
+		flagEvents           bool
 		flagStatusFile       string
 		flagNoThink          bool
 		flagAllow            []string
@@ -361,6 +362,16 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			}
 			if fs.Changed("json-only") {
 				flags.JSONOnly = &flagJSONOnly
+			}
+			if fs.Changed("events") {
+				flags.Events = &flagEvents
+			}
+			// --mode json is the Pi-compatible spelling of --events: the JSONL
+			// event stream instead of the human log. --mode auto|manual keeps its
+			// existing (inert) meaning; json is only ever the output mode.
+			if fs.Changed("mode") && strings.EqualFold(strings.TrimSpace(flagMode), "json") {
+				on := true
+				flags.Events = &on
 			}
 			if fs.Changed("status-file") {
 				flags.StatusFile = &flagStatusFile
@@ -564,6 +575,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.StringSliceVar(&flagPrompts, "prompts", nil, "extra prompt-template paths (.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/prompts and <cwd>/.kloo/prompts")
 	f.BoolVar(&flagJSON, "json", false, "emit a compact machine-readable JSON result line at the end (model/reason/steps/tokens/tokens-per-sec/verify/error) for benchmarking")
 	f.BoolVar(&flagJSONOnly, "json-only", false, "require the final assistant answer to be valid JSON only")
+	f.BoolVar(&flagEvents, "events", false, "emit a JSONL event stream (session header, then per-turn/tool/message events, then a result line) instead of the human log; also --mode json")
 	f.StringVar(&flagStatusFile, "status-file", "", "write the run summary JSON to this path after a visible TUI run completes")
 	f.BoolVar(&flagNoThink, "no-think", false, "ask compatible OpenAI-style backends to disable thinking/reasoning for chat requests")
 	f.StringSliceVar(&flagAllow, "allow", nil, "glob(s) the model MAY edit (repeatable/comma-separated); empty ⇒ all in-jail files unless narrowed. Any scope flag disables model-facing run_command")
@@ -705,6 +717,13 @@ func buildConfigFlagsFromCommand(cmd *cobra.Command, values configFlagValues) (c
 	if fs.Changed("json-only") {
 		flags.JSONOnly = &values.JSONOnly
 	}
+	if fs.Changed("events") {
+		flags.Events = &values.Events
+	}
+	if fs.Changed("mode") && strings.EqualFold(strings.TrimSpace(values.Mode), "json") {
+		on := true
+		flags.Events = &on
+	}
 	if fs.Changed("status-file") {
 		flags.StatusFile = &values.StatusFile
 	}
@@ -817,6 +836,7 @@ type configFlagValues struct {
 	Prompts              []string
 	JSON                 bool
 	JSONOnly             bool
+	Events               bool
 	StatusFile           string
 	NoThink              bool
 	Allow                []string
@@ -873,6 +893,7 @@ func addConfigFlags(f *pflag.FlagSet, v *configFlagValues) {
 	f.StringSliceVar(&v.Prompts, "prompts", nil, "extra prompt-template paths (.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/prompts and <cwd>/.kloo/prompts")
 	f.BoolVar(&v.JSON, "json", false, "emit JSON output")
 	f.BoolVar(&v.JSONOnly, "json-only", false, "require the final assistant answer to be valid JSON only")
+	f.BoolVar(&v.Events, "events", false, "emit a JSONL event stream instead of the human log (also --mode json)")
 	f.StringVar(&v.StatusFile, "status-file", "", "write the run summary JSON to this path after a visible TUI run completes")
 	f.BoolVar(&v.NoThink, "no-think", false, "ask compatible OpenAI-style backends to disable thinking/reasoning for chat requests")
 	f.StringSliceVar(&v.Allow, "allow", nil, "glob(s) the model MAY edit (repeatable/comma-separated); any scope flag disables model-facing run_command")

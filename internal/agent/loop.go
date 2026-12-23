@@ -277,9 +277,15 @@ type Loop struct {
 	//     skips the edit (the approve-each "reject" path). nil ⇒ always apply.
 	//   - OnRetry: a transient model-call failure is about to be retried after a
 	//     wait (so a UI can show "model timed out, retrying 1/2…"). nil ⇒ silent.
-	OnDelta      func(content string)
-	OnTool       func(call tools.Call, res tools.Result, err error)
-	OnProgress   func(step, maxSteps, tokens, maxTokens int)
+	OnDelta    func(content string)
+	OnTool     func(call tools.Call, res tools.Result, err error)
+	OnProgress func(step, maxSteps, tokens, maxTokens int)
+	// OnMessage fires once per assistant turn with the COMPLETE message (content
+	// and any reasoning the backend reported separately), BEFORE the turn's tool
+	// call is dispatched. OnDelta is a token stream; this is the settled turn —
+	// what a JSONL event consumer needs to see a message as one record. nil ⇒
+	// no-op, so headless/TUI output is unchanged when it is unset.
+	OnMessage    func(content, reasoning string)
 	OnBeforeEdit func(call tools.Call) bool
 	OnRetry      func(attempt, max int, err error, wait time.Duration)
 	// OnNotice is a one-line message FOR THE USER (not the model): something the run
@@ -1413,6 +1419,12 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 		convo = append(convo, msg)
 		for _, ig := range ignored {
 			ignoredAll = append(ignoredAll, ig.Name)
+		}
+		// One message event per settled assistant turn, before the finish branch
+		// can return or a tool call is dispatched — so a terminal finish reply is
+		// in the stream too.
+		if l.OnMessage != nil {
+			l.OnMessage(msg.Content, msg.ReasoningContent)
 		}
 
 		// ── FINISH (explicit terminator) ─────────────────────────────────────

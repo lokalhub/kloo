@@ -28,6 +28,15 @@ import (
 // is involved, so it works under nohup, CI, or a captured pipe (the Phase-06
 // acceptance benchmark, task 03).
 func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts, out io.Writer) error {
+	// --events / --mode json: out IS the JSONL event stream, and the human log
+	// (startup lines, step counters, the report) goes to io.Discard so no prose
+	// line is ever interleaved into the machine stream. The stream is a view of
+	// the loop hooks below — the same hooks the human log uses.
+	var events *agent.EventWriter
+	if cfg.Events {
+		events = agent.NewEventWriter(out)
+		out = io.Discard
+	}
 	// The context fractions multiply and decide how much of --ctx kloo actually
 	// works in; apply them before anything budgets against the window.
 	agent.SetContextFractions(cfg.UsableWindowFrac, cfg.CompactTriggerFrac)
@@ -195,14 +204,34 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 		} else { // maxTokens 0 ⇒ unbounded: plain counter
 			fmt.Fprintf(out, "── step %d/%d  tokens %d\n", step, maxSteps, tokens)
 		}
+		if events != nil {
+			events.Step(step, maxSteps, tokens, maxTokens)
+		}
+	}
+	// OnMessage fires with the settled assistant turn (content + reasoning)
+	// before its tool call is dispatched; the stream carries it as one record.
+	loop.OnMessage = func(content, reasoning string) {
+		if events != nil {
+			events.Message("assistant", content, reasoning)
+		}
 	}
 	loop.OnTool = func(call tools.Call, res tools.Result, err error) {
 		flush()
 		fmt.Fprint(out, headlessToolLine(call, res, err))
+		if events != nil {
+			events.ToolCall(call.Name, call.Args)
+			events.ToolResult(call.Name, res.Output, res.Stderr, res.ExitCode, res.TimedOut, err)
+		}
 	}
 	loop.OnRetry = func(attempt, max int, err error, wait time.Duration) {
 		flush()
 		fmt.Fprintf(out, "⟳ model call failed transiently — retrying %d/%d in %s\n", attempt, max, wait.Round(time.Second))
+		if events != nil {
+			events.Retry(attempt, max, err, wait)
+		}
+	}
+	if events != nil {
+		events.Session(versionString(), cfg.Model, cfg.Endpoint, task, cfg.MaxContextTokens)
 	}
 
 	fmt.Fprintf(out, "kloo task run — effort=%s  model=%s  steps=%d  churn=%d  verify=%q  lint=%q\n",
@@ -279,6 +308,9 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 	if cfg.JSONSummary || cfg.BenchmarkMode {
 		withFilesChanged(&summary, ws.Root(), rep) // B3: changed-file accounting for the JSON
 		printRunSummaryJSON(out, summary)
+	}
+	if events != nil {
+		events.Result(eventResult(summary, rep))
 	}
 	if cfg.BenchmarkMode {
 		code := benchmarkExitCode(summary)
