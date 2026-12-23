@@ -36,6 +36,14 @@ func (r *taskRecorder) ExportSession(string, session.ExportFormat) (string, erro
 	return "", nil
 }
 
+func (r *taskRecorder) CloneSession() (string, error) { return "", nil }
+
+func (r *taskRecorder) ForkSession(int) (string, error) { return "", nil }
+
+func (r *taskRecorder) ForkPoints() []session.ForkPoint { return nil }
+
+func (r *taskRecorder) SessionTranscript() []session.DisplayItem { return nil }
+
 func writeTUISkill(t *testing.T, dir, name, content string) skills.Skill {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {

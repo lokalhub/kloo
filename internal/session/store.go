@@ -59,6 +59,17 @@ type Session struct {
 	// transcript — file dumps and command output are summarised to a line, so one
 	// JSON file stays small. omitempty ⇒ pre-existing sessions resume as before.
 	Transcript []DisplayItem `json:"transcript,omitempty"`
+
+	// ParentID is the session this one was branched/cloned from (/fork, /clone).
+	// It is provenance, not ownership: the child is an independent session with
+	// its own file, id and future runs — the parent is never modified. Empty for
+	// a root session, so pre-existing session JSON loads unchanged.
+	ParentID string `json:"parent_id,omitempty"`
+	// ForkAt is the index into the PARENT's Transcript where this branch starts
+	// (a /fork from an earlier user message). 0 for a root session and for a
+	// /clone (which copies the whole conversation), so an empty value means
+	// "branched from the start / full copy".
+	ForkAt int `json:"fork_at,omitempty"`
 }
 
 // DisplayItem is one readable block of the resumable conversation. Kind is
@@ -111,6 +122,58 @@ func (s *Store) klooDir() string { return filepath.Dir(s.dir) }
 
 // NewID mints a sortable, human-readable id from the clock.
 func NewID(now time.Time) string { return now.Format("20060102-150405") }
+
+// FreshID mints an id that will not collide with a sibling session: the plain
+// clock id, plus a -2, -3, … suffix when several sessions are created in the
+// same second (a /clone or /fork right after the session it copies, or two
+// forks from the same picker). The clock alone is second-resolution, so a clone
+// or fork made in the same second as its parent would otherwise overwrite the
+// parent's file. taken reports whether an id is already in use (normally the
+// store's ids + names).
+func FreshID(now time.Time, taken func(string) bool) string {
+	base := NewID(now)
+	if taken == nil || !taken(base) {
+		return base
+	}
+	for n := 2; n < 1000; n++ {
+		cand := fmt.Sprintf("%s-%d", base, n)
+		if !taken(cand) {
+			return cand
+		}
+	}
+	return fmt.Sprintf("%s-%d", base, now.UnixNano())
+}
+
+// FreshID returns a collision-free id for a NEW session in this store: the
+// clock id, suffixed when that id or name is already used by a saved session.
+// It is what a fork/clone uses so the child can never overwrite its parent.
+func (s *Store) FreshID(now time.Time) string {
+	return FreshID(now, func(id string) bool {
+		metas, err := s.List()
+		if err != nil {
+			return false
+		}
+		for _, m := range metas {
+			if m.ID == id || m.Name == id {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// Delete removes a session file by id. It is used to clean up a session that
+// was never persisted or to drop an abandoned branch; an unknown id is not an
+// error. It never touches .kloo itself.
+func (s *Store) Delete(id string) error {
+	if !ValidID(id) {
+		return fmt.Errorf("session: delete: %q is not a valid id", id)
+	}
+	if err := os.Remove(filepath.Join(s.dir, id+".json")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
 
 // ValidID reports whether id is usable as a session id: non-empty, at most
 // maxIDLen characters, and only letters, digits, '-' and '_'. The charset is

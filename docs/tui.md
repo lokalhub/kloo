@@ -231,6 +231,10 @@ hint from overlapping even at 80×24.
   (`.html`/`.htm` ⇒ HTML, anything else ⇒ JSONL); with no path it goes to
   `{workspace}/.kloo/exports/<label>.<ext>` (under the self-ignored `.kloo`
   dir). See **[sessions.md](sessions.md#exporting-a-session)**.
+- `/clone`, `/fork [n]` — branch the conversation: `/clone` duplicates the
+  session; `/fork` creates a new session from an earlier user message (drops
+  everything after it). The original is untouched; the new session becomes the
+  current one. See **[sessions.md](sessions.md#branching-clone-and-fork)**.
 - `/skills`, `/prompts`, `/help` — list loaded skills, prompt templates, and all
   commands (including prompt templates as `/<name>`). Prompt templates are `.md`
   files in `~/.kloo/prompts/` or `<cwd>/.kloo/prompts/` that expand `$1`, `$@`,

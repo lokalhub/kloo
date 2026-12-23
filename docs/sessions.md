@@ -107,6 +107,35 @@ kloo export --format html        # force a format (overrides the extension)
 kloo export -o out.html          # explicit destination
 ```
 
+## Branching: `/clone` and `/fork`
+
+Two commands let you branch a conversation without losing the original. Both
+create a **new independent session** (own file, own id, recorded parent) and
+switch the TUI to it; the session you branched from is never modified.
+
+- `/clone` — duplicate the current session. The copy carries the full
+  transcript and metadata, so you can try a different direction from here and
+  still go back to the original.
+- `/fork [n]` — branch from an **earlier user message**. With no argument it
+  lists the user messages (numbered, with a preview):
+
+  ```
+  fork from which message?  /fork <n>   (n = position in this list)
+    1  first task
+    2  second task
+  ```
+
+  `/fork 2` creates a new session whose transcript stops at that message: the
+  turns after it (including the model's replies) are dropped from the branch, so
+  the conversation resumes from that point. A raw transcript index that names a
+  user message is accepted too.
+
+The new session records its provenance in the session file — `parent_id` (the
+session it branched from) and `fork_at` (the transcript index where a fork
+starts; absent for a root session and for a clone). Resume a branch with
+`kloo --resume <id>` like any other session; rename it with `/rename <name>` if
+you want a memorable label.
+
 ## What resuming gives the model
 
 On resume, kloo replays the session's **full saved transcript** in the TUI (the
