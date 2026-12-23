@@ -527,6 +527,12 @@ func (r *LoopRunner) Start(ctx context.Context, task string, runtime RuntimeConf
 	rep, _ := r.loop.Run(ctx, loopTask)
 	elapsed := time.Since(start)
 	flushProse() // the final turn's answer (prose with no trailing tool call)
+	// Finalize any streamed assistant text for the last turn. OnTool sends
+	// streamDoneMsg after a tool call, but a run that ends on a prose answer
+	// (chat-gate reply or a plain ReasonAnswered stop, no tool) never did — the
+	// assistant item stayed "(streaming…)" and the thinking line stayed frozen
+	// after the run had already finished.
+	r.send(streamDoneMsg{})
 	if rep != nil {
 		r.lastRun = &runMemo{task: task, log: disp, rep: rep}
 		r.session = capSession(append(r.session, sessionRecap(task, rep)))

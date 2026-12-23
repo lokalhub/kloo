@@ -89,7 +89,14 @@ func (m Model) renderTranscript() string {
 	}
 	w := m.width - 2
 	blocks := make([]string, 0, len(m.transcript))
-	for _, it := range m.transcript {
+	for i, it := range m.transcript {
+		// While a run is active its user line is rendered as the pinned anchor
+		// above the thinking line; showing the same line again in the transcript
+		// is the duplicate "▸ you: <request>" the user saw. Once the run ends
+		// (handleReport clears userItemIdx) the line shows here again.
+		if m.running && i == m.userItemIdx {
+			continue
+		}
 		if rc, ok := it.(runCardItem); ok {
 			rc.expanded = m.expanded
 			it = rc
@@ -174,14 +181,16 @@ func (m Model) renderRunningRegions() string {
 	// and the task is still one scroll away. Latest/activity-log below are kept —
 	// those are genuinely not in the transcript yet.
 
-	// Latest anchor (amber label per the mock), pinned until run end: the user's
-	// latest request, not the agent's last thinking/prose line. The anchor must
-	// answer "what am I waiting for?" — an assistant "I'll start by reading…" is
-	// progress detail and is shown by the thinking line below, not as the anchor.
-	// The user's line is condensed to one row so a long request cannot eat the
-	// active-run region.
+	// The user's latest request, pinned until run end: it answers "what am I
+	// waiting for?" — an assistant "I'll start by reading…" is progress detail
+	// and is shown by the thinking line below, not as the anchor. No "Latest:"
+	// label: the user knows what they typed, and the label was just noise. The
+	// line is rendered like the transcript's user line (▸ + request) and WRAPPED
+	// to the width instead of truncated, so a long request stays readable. While
+	// the run is active the transcript skips this same user line (userItemIdx),
+	// so the request appears once, not twice.
 	if s := m.latestAnchor(); s != "" {
-		lines = append(lines, truncate(warning.Render("Latest: ")+s, w))
+		lines = append(lines, wrapLines("▸ "+s, w))
 	}
 
 	// Compact activity log: the most recent entries (oldest of the window first).

@@ -159,7 +159,8 @@ func (m Model) handleReport(msg reportMsg) (tea.Model, tea.Cmd) {
 	m.interrupting = false
 	m.cancel = nil
 	m.streamIdx = -1
-	m.activity = "" // an in-flight phrase must not outlive the run (task 06)
+	m.userItemIdx = -1 // the run is over: the transcript shows its user line again
+	m.activity = ""    // an in-flight phrase must not outlive the run (task 06)
 	// A run the user already dropped (second Esc) has had its outcome rendered;
 	// printing its stop banner now would land under whatever they did next.
 	if m.abandoned {

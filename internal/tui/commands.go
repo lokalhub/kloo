@@ -647,6 +647,9 @@ func (m Model) submitTask(line string) (tea.Model, tea.Cmd) {
 		return m.appendItem(infoItem{text: "the run you dropped hasn't finished stopping yet — a moment, or Ctrl-C to quit kloo"}), nil
 	}
 	m = m.appendItem(userItem{text: line}) // transcript shows the line as typed (paste placeholders kept short)
+	// Remember which user line belongs to this run: while it is active the line is
+	// rendered as the pinned anchor (once) instead of twice in the transcript.
+	m.userItemIdx = len(m.transcript) - 1
 	// A bare "thanks"/"ok"/"nice" is not a task — reply in one line and launch NO
 	// run, so a weak model can't mistake it for "redo the work" (which it did even
 	// with the system prompt telling it to just finish).
@@ -674,6 +677,9 @@ func (m Model) submitTask(line string) (tea.Model, tea.Cmd) {
 	m.runStart = time.Now()
 	m.verb = randomVerb()
 	m.tickCount = 0
+	// The run is active now, so the transcript must drop this run's user line
+	// (it is shown as the pinned anchor instead) — refresh the cached viewport.
+	m = m.refreshViewport()
 	files := append([]string{}, m.contextFiles...)
 	mode := m.mode
 	runtime := m.runtime

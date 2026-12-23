@@ -74,11 +74,11 @@ func TestActiveRunFrameStandard(t *testing.T) {
 	v := m.View()
 	requireGolden(t, "active-run.golden", v)
 	for _, want := range []string{
-		"Latest: add per-file scope enforcement", // pinned anchor: the user's latest request
-		"✎ internal/tools/scope.go",              // edit card (the one display of the edit)
-		"⌘ run_command",                          // run card (the one display of the command)
-		"> type a task",                          // input still present
-		"Esc/Ctrl-C interrupt",                   // hint still present
+		"▸ add per-file scope enforcement", // pinned anchor: the user's latest request (no "Latest:" label)
+		"✎ internal/tools/scope.go",        // edit card (the one display of the edit)
+		"⌘ run_command",                    // run card (the one display of the command)
+		"> type a task",                    // input still present
+		"Esc/Ctrl-C interrupt",             // hint still present
 	} {
 		if !contains(v, want) {
 			t.Errorf("active frame missing %q:\n%s", want, v)
@@ -106,7 +106,7 @@ func TestActiveRunFrameSmall(t *testing.T) {
 	if lines := strings.Count(v, "\n") + 1; lines > 24 {
 		t.Fatalf("active frame at 80x24 is %d lines (must be ≤ 24):\n%s", lines, v)
 	}
-	for _, want := range []string{"Latest: add per-file scope enforcement", "> type a task", "Esc/Ctrl-C interrupt"} {
+	for _, want := range []string{"▸ add per-file scope enforcement", "> type a task", "Esc/Ctrl-C interrupt"} {
 		if !contains(v, want) {
 			t.Errorf("small active frame missing %q:\n%s", want, v)
 		}
@@ -132,7 +132,7 @@ func TestActiveRunNoColor(t *testing.T) {
 	if strings.Contains(v, "\x1b[") {
 		t.Fatalf("active frame must carry no ANSI escapes under NO_COLOR/ascii:\n%q", v)
 	}
-	for _, want := range []string{"Latest: add per-file scope enforcement", "✎ internal/tools/scope.go", "⌘ run_command"} {
+	for _, want := range []string{"▸ add per-file scope enforcement", "✎ internal/tools/scope.go", "⌘ run_command"} {
 		if !contains(v, want) {
 			t.Errorf("no-color active frame missing %q:\n%s", want, v)
 		}
@@ -230,7 +230,7 @@ func TestLatestAnchorIsTheUserRequest(t *testing.T) {
 				streamDeltaMsg{Content: "I'll start by reading the brief and the failing test."},
 				streamDoneMsg{},
 			},
-			want:    "Latest: fix the flaky scope test",
+			want:    "▸ fix the flaky scope test",
 			notWant: "I'll start by reading",
 		},
 		{
@@ -243,7 +243,7 @@ func TestLatestAnchorIsTheUserRequest(t *testing.T) {
 				streamDeltaMsg{Content: "Now editing it."},
 				streamDoneMsg{},
 			},
-			want:    "Latest: fix the flaky scope test",
+			want:    "▸ fix the flaky scope test",
 			notWant: "Now editing it",
 		},
 		{
@@ -251,7 +251,7 @@ func TestLatestAnchorIsTheUserRequest(t *testing.T) {
 			msgs: []tea.Msg{
 				submitTaskMsg{task: "first line\nsecond line\tthird"},
 			},
-			want: "Latest: first line second line third",
+			want: "▸ first line second line third",
 		},
 		{
 			name: "a run with no request shows no anchor (no assistant fallback)",
@@ -259,7 +259,7 @@ func TestLatestAnchorIsTheUserRequest(t *testing.T) {
 				streamDeltaMsg{Content: "thinking out loud"},
 				streamDoneMsg{},
 			},
-			notWant: "Latest:",
+			notWant: "▸ ",
 		},
 		{
 			name: "a new run re-anchors on its own request",
@@ -268,7 +268,7 @@ func TestLatestAnchorIsTheUserRequest(t *testing.T) {
 				reportMsg{Reason: "success", Steps: 1, Tokens: 100, MaxTokens: 8000},
 				submitTaskMsg{task: "second request"},
 			},
-			want:    "Latest: second request",
+			want:    "▸ second request",
 			notWant: "first request",
 		},
 	}
@@ -283,7 +283,7 @@ func TestLatestAnchorIsTheUserRequest(t *testing.T) {
 			if tc.notWant != "" && contains(rr, tc.notWant) {
 				t.Errorf("running regions must not contain %q:\n%s", tc.notWant, rr)
 			}
-			if tc.want == "" && contains(rr, "Latest:") {
+			if tc.want == "" && contains(rr, "▸ ") {
 				t.Errorf("running regions should have no anchor:\n%s", rr)
 			}
 		})
@@ -310,7 +310,7 @@ func TestLatestAnchorIsNotTheThinkingLine(t *testing.T) {
 		t.Errorf("anchor = %q, want the user's request", got)
 	}
 	rr := m.renderRunningRegions()
-	if !contains(rr, "Latest: add a --dry-run flag") {
+	if !contains(rr, "▸ add a --dry-run flag") {
 		t.Errorf("running regions missing user anchor:\n%s", rr)
 	}
 	if contains(rr, "I'll start by reading") {
@@ -327,7 +327,7 @@ func TestLatestAnchorIsNotTheThinkingLine(t *testing.T) {
 			t.Errorf("thinking line lost metadata %q when carrying prose: %q", want, line)
 		}
 	}
-	if contains(line, "Latest:") {
+	if contains(line, "▸ ") {
 		t.Errorf("thinking line must not repeat the Latest anchor: %q", line)
 	}
 }

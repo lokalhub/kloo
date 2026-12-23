@@ -87,7 +87,13 @@ type Model struct {
 	// with the header; the request is in the transcript, which is where it belongs.
 	// The Latest anchor now carries the same request text, but as the pinned anchor
 	// the user needs when a long run scrolls their "you:" line out of view.
-	userRequest   string
+	userRequest string
+	// userItemIdx is the transcript index of the userItem appended for the
+	// CURRENT run (the line the user typed). While the run is active that line is
+	// rendered as the pinned anchor above the thinking line instead of inside the
+	// transcript, so the request is shown once, not twice. -1 when no run is
+	// active (the transcript shows every user line again).
+	userItemIdx   int
 	latestSummary string
 	activityLog   []activityEntry
 	// expanded toggles full vs truncated run-command output (ctrl+o, task 03).
@@ -290,11 +296,12 @@ func New(cfg Config) Model {
 	}
 
 	m := Model{
-		input:     in,
-		streamIdx: -1,
-		mode:      ModeAuto,
-		version:   cfg.Version,
-		modelName: modelName,
+		input:       in,
+		streamIdx:   -1,
+		userItemIdx: -1,
+		mode:        ModeAuto,
+		version:     cfg.Version,
+		modelName:   modelName,
 		status: statusData{
 			effort:    cfg.Effort,
 			model:     modelName,
@@ -329,7 +336,7 @@ func New(cfg Config) Model {
 	// Splash on a FRESH session only: on a resume the replayed conversation is the
 	// more useful thing to open with, and a masthead above it just pushes it away.
 	if len(cfg.History) == 0 {
-		m = m.appendItem(infoItem{
+		m = m.appendItem(splashItem{
 			text: renderBrandBanner(cfg.Version, localeSupportsUTF8(m.getenv)),
 		})
 	}

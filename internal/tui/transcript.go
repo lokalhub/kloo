@@ -41,7 +41,8 @@ func (a assistantItem) render(width int) string {
 	// Wrap on plain text first, then apply the light markdown styler per visual
 	// line (task 04): headers/bold/code/bullets gain hierarchy; plain prose is
 	// unchanged. Styling-after-wrap keeps real-terminal ANSI escapes intact.
-	styled := stylizeMarkdown(wrapLines(body, width-2))
+	// Table blocks are handled before wrapping so their columns stay aligned.
+	styled := renderAssistantBody(body, width-2)
 	return head + "\n" + indent(styled, "  ")
 }
 
@@ -49,6 +50,24 @@ func (a assistantItem) render(width int) string {
 type infoItem struct{ text string }
 
 func (i infoItem) render(width int) string { return wrapLines(i.text, width) }
+
+// splashItem is the fresh-session wordmark banner. It renders VERBATIM — no
+// wrapLines: the wordmark is box-drawing art whose alignment depends on the
+// run of spaces between glyphs, and wrapLines collapses runs of spaces (strings
+// .Fields) so `┬┌─ ┬   ┌─┐ ┌─┐` became `┬┌─ ┬ ┌─┐ ┌─┐` and the letters fell apart.
+// Lines longer than the terminal are truncated (never re-wrapped) so the art
+// keeps its rows.
+type splashItem struct{ text string }
+
+func (s splashItem) render(width int) string {
+	lines := strings.Split(s.text, "\n")
+	for i, l := range lines {
+		if lipgloss.Width(l) > width {
+			lines[i] = truncate(l, width)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
 
 // interruptItem marks a user-initiated interrupt (distinct from the autonomous
 // stop-report banner). dropped means the user pressed Esc a SECOND time, before
