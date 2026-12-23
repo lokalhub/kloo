@@ -45,6 +45,9 @@ type RuntimeConfig struct {
 	// ReasoningEffort is the /thinking level for subsequent runs ("", "none",
 	// "low", "medium", "high"); it is sent as llm.ChatRequest.ReasoningEffort.
 	ReasoningEffort string
+	// NoThinkBaseline is the launch/profile NoThink value that /thinking
+	// default returns to (a profile noThink:true is a baseline, not a lock).
+	NoThinkBaseline bool
 	NewClient       func(endpoint, model, apiKey string) llm.LLMClient
 	UseNewClient    bool
 }

@@ -282,6 +282,7 @@ func New(cfg Config) Model {
 		NoThink:         cfg.NoThink,
 		NoThinkLocked:   cfg.NoThinkLocked,
 		ReasoningEffort: cfg.ReasoningEffort,
+		NoThinkBaseline: cfg.NoThink || cfg.NoThinkLocked,
 		NewClient:       newClient,
 		UseNewClient:    useNewClient,
 	}
