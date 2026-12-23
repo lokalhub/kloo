@@ -115,9 +115,11 @@ only while you're already at the bottom; scroll up to read earlier turns and klo
 won't yank you back down.
 
 ### Copying text
-**`Ctrl-Y`** copies the **last assistant reply** to the system clipboard via OSC 52
+**`Ctrl-Y`** (or the **`/copy`** slash command — same path) copies the **last
+assistant reply** to the system clipboard via OSC 52
 (no external tool, works over SSH; needs a terminal that honours OSC 52 — kitty,
-iTerm2, WezTerm, Alacritty, recent VTE, tmux with `set-clipboard on`). For arbitrary
+iTerm2, WezTerm, Alacritty, recent VTE, tmux with `set-clipboard on`). With no
+assistant reply yet, both say `nothing to copy yet`. For arbitrary
 selections, or where OSC 52 isn't supported, hold **`Shift`** while click-dragging:
 that bypasses kloo's mouse capture (which the wheel-scroll needs) and uses the
 terminal's native selection + copy.
@@ -269,6 +271,9 @@ hint from overlapping even at 80×24.
   next task is the first turn of a new conversation; the session you left stays
   on disk and is still resumable with `kloo --resume <label>`. Refused while a
   run is active. See **[sessions.md](sessions.md#starting-fresh-new)**.
+- `/copy` — copy the last assistant reply to the clipboard (Pi parity; the slash
+  twin of `Ctrl-Y`): the same `lastAssistantText()` source and the same OSC 52
+  write, so tool-call syntax is stripped and the terminal needs OSC 52 support.
 - `/session` — show the current session's info and statistics (Pi parity):
   id, `/rename` name, title, model, run count, carried-message and transcript
   block counts, and the token usage measured for this session this launch (the
