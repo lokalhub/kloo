@@ -60,8 +60,9 @@ func (m Model) handleToolEvent(msg toolEventMsg) (tea.Model, tea.Cmd) {
 	// scrolls the streamed prose away, so the pin must hold steady rather than
 	// track each new message (see frozenSummary).
 	m.freezeSummary()
-	// C8: also fold the completed tool into the compact active-run log.
-	m = m.pushActivity(activityFromTool(msg))
+	// The transcript card below is the one display of tool usage. Do NOT also
+	// fold the tool into the compact active-run log: that showed every command
+	// twice (the card in the transcript and a "✓ ran …" line above the spinner).
 	var it item
 	switch msg.Name {
 	case "edit_file":

@@ -59,14 +59,21 @@ func TestActiveRunFrameStandard(t *testing.T) {
 	v := m.View()
 	requireGolden(t, "active-run.golden", v)
 	for _, want := range []string{
-		"Latest: Scope checks are wired",        // pinned latest assistant summary
-		"edited internal/tools/scope.go",        // activity log entry (done)
-		"ran go test ./internal/tools (exit 1)", // activity log entry (fail)
-		"> type a task",                         // input still present
-		"Esc/Ctrl-C interrupt",                  // hint still present
+		"Latest: Scope checks are wired", // pinned latest assistant summary
+		"✎ internal/tools/scope.go",      // edit card (the one display of the edit)
+		"⌘ run_command",                  // run card (the one display of the command)
+		"> type a task",                  // input still present
+		"Esc/Ctrl-C interrupt",           // hint still present
 	} {
 		if !contains(v, want) {
 			t.Errorf("active frame missing %q:\n%s", want, v)
+		}
+	}
+	// Tool usage is shown ONCE (the transcript card). The compact activity log
+	// must not repeat it as "✓ edited …" / "✗ ran …" above the spinner.
+	for _, dup := range []string{"✓ edited internal/tools/scope.go", "✗ ran go test ./internal/tools"} {
+		if contains(v, dup) {
+			t.Errorf("active frame duplicates tool usage %q (already shown as a transcript card):\n%s", dup, v)
 		}
 	}
 	if contains(v, "Task: ") {
@@ -110,7 +117,7 @@ func TestActiveRunNoColor(t *testing.T) {
 	if strings.Contains(v, "\x1b[") {
 		t.Fatalf("active frame must carry no ANSI escapes under NO_COLOR/ascii:\n%q", v)
 	}
-	for _, want := range []string{"Latest:", "✓ edited internal/tools/scope.go", "✗ ran go test"} {
+	for _, want := range []string{"Latest:", "✎ internal/tools/scope.go", "⌘ run_command"} {
 		if !contains(v, want) {
 			t.Errorf("no-color active frame missing %q:\n%s", want, v)
 		}
@@ -121,15 +128,17 @@ func TestActiveRunNoColor(t *testing.T) {
 // log is capped to the visible window (oldest beyond the window drop off the glance).
 func TestActivityLogShowsRecentEntries(t *testing.T) {
 	m := activeModel(t, tw, 44)
+	// The compact log is for transient notices (e.g. model-call retries); tool
+	// events are shown once as transcript cards and are NOT folded into the log.
 	m = apply(m,
-		toolEventMsg{Name: "read_file", Summary: "a.go · 1 line"},
-		toolEventMsg{Name: "read_file", Summary: "b.go · 1 line"},
-		toolEventMsg{Name: "read_file", Summary: "c.go · 1 line"},
-		toolEventMsg{Name: "read_file", Summary: "d.go · 1 line"},
+		noticeMsg{text: "a.go · retry 1"},
+		noticeMsg{text: "b.go · retry 2"},
+		noticeMsg{text: "c.go · retry 3"},
+		noticeMsg{text: "d.go · retry 4"},
 	)
 	rr := m.renderRunningRegions()
 	// The newest entries must be present…
-	for _, want := range []string{"read c.go", "read d.go"} {
+	for _, want := range []string{"c.go · retry 3", "d.go · retry 4"} {
 		if !contains(rr, want) {
 			t.Errorf("activity log should show recent %q:\n%s", want, rr)
 		}
@@ -175,7 +184,7 @@ func TestActiveRunViaProgram(t *testing.T) {
 	}
 	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
 		s := string(b)
-		return contains(s, "edited a.ts")
+		return contains(s, "✎ a.ts")
 	}, teatest.WithDuration(3*time.Second))
 
 	// The report ends the run → the pinned regions hide and the outcome lands. A

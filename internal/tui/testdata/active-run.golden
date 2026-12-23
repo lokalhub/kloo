@@ -2,6 +2,9 @@
 │ kloo dev  test-model                                                              auto │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 
+● assistant
+  Scope checks are wired before writes; fixing read-only precedence test.
+
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │ ✎ internal/tools/scope.go                                                            │
 │ - old                                                                                │
@@ -13,9 +16,6 @@
 │   FAIL                                                                               │
 └──────────────────────────────────────────────────────────────────────────────────────┘
 Latest: Scope checks are wired before writes; fixing read-only precedence test.
-✓ read internal/tools/workspace.go  · 118 lines
-✓ edited internal/tools/scope.go
-✗ ran go test ./internal/tools (exit 1)
 ⠋ Cooking…  running go test ./internal/tools · 12s · 14.4k tok · esc to interrupt
 
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
