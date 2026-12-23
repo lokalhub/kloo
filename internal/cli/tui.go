@@ -248,11 +248,14 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		SkillDiags:    skillDiags,
 		Prompts:       promptsList,
 		PromptDiags:   promptDiags,
+		SessionName:   sess.Label(),
 	})
-	// Sessions are fresh by default, so on exit print the id (only once something
-	// was saved) so the user can pick this conversation back up with --resume.
+	// Sessions are fresh by default, so on exit print the label (only once
+	// something was saved) so the user can pick this conversation back up with
+	// --resume. When /rename named it, the name is what the hint shows — that is
+	// what the user knows; the id still works too.
 	if sess.Runs > 0 {
-		fmt.Fprintf(os.Stderr, "\nsession %s saved · resume it with:  kloo --resume %s\n", sess.ID, sess.ID)
+		fmt.Fprintf(os.Stderr, "\nsession %s saved · resume it with:  kloo --resume %s\n", sess.ID, sess.Label())
 	}
 	return runErr
 }
@@ -313,12 +316,16 @@ func tuiRuntimeConfig(base config.Config, runtime tui.RuntimeConfig) config.Conf
 }
 
 // chooseSession resolves which session a TUI launch uses. Every launch is a FRESH
-// session unless --resume <id> names one to reopen. (Auto-resuming the workspace's
-// last session was surprising — a bare `kloo` reloaded a stale, possibly polluted
-// transcript that also re-primed the model. The id to resume is printed on exit.)
+// session unless --resume <name-or-id> names one to reopen. (Auto-resuming the
+// workspace's last session was surprising — a bare `kloo` reloaded a stale,
+// possibly polluted transcript that also re-primed the model. The id to resume is
+// printed on exit.)
+//
+// --resume accepts either the session id (the file name, printed on exit) or the
+// /rename name: Store.Resolve tries the id first, then a saved session's Name.
 func chooseSession(store *session.Store, cfg config.Config, verifyCmd, lintCmd string, opt SessionOpts, now time.Time) (*session.Session, string, error) {
 	if opt.ResumeID != "" {
-		s, err := store.Load(opt.ResumeID)
+		s, err := store.Resolve(opt.ResumeID)
 		if err != nil {
 			return nil, "", fmt.Errorf("resume session %q: %w", opt.ResumeID, err)
 		}
@@ -338,7 +345,7 @@ func resumeBanner(s *session.Session) string {
 
 func titleOrSession(s *session.Session) string {
 	if strings.TrimSpace(s.Title) == "" {
-		return s.ID
+		return s.Label()
 	}
 	return s.Title
 }

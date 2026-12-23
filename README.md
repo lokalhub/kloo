@@ -75,7 +75,7 @@ kloo also remembers the conversation **across runs and restarts**, per workspace
 so follow-ups ("what's the issue?", "continue") resume with context. Sessions live
 in `{workspace}/.kloo/sessions/` (git-ignored automatically). Each `kloo` launch
 starts a **fresh** session; on exit it prints the session id so you can reopen it
-with `--resume <id>`. See **[docs/sessions.md](docs/sessions.md)**.
+with `--resume <name-or-id>` (name it with `/rename`, list with `kloo sessions` or a bare `--resume`). See **[docs/sessions.md](docs/sessions.md)**.
 
 kloo is also an **MCP client**: declare external [MCP](https://modelcontextprotocol.io)
 servers in your profile and their tools join the vocabulary as namespaced
@@ -177,7 +177,7 @@ different profile with `/profile <path>`.
 | `--lint` | _(auto-detected)_ | Override the fast **advisory** lint command run on edited files after each edit (see below); auto-detected from the project when unset. |
 | `--no-lint` | `false` | Disable the fast advisory lint step (lint is on by default when a linter is detected). |
 | `--new` | `false` | Start a fresh session (the default; saved sessions are no longer auto-resumed). |
-| `--resume` | _(unset)_ | Resume a specific saved session by id (printed on exit; see `{workspace}/.kloo/sessions`). |
+| `--resume` | _(unset)_ | Resume a saved session by name or id (the id is printed on exit; a name comes from `/rename`). A bare `--resume` lists the sessions; `kloo sessions` does the same. |
 | `--no-mcp` | `false` | Disable all [MCP servers](docs/mcp.md) for this run (overrides `KLOO_MCP` + profile). |
 | `--profile` | _(unset)_ | Path to `profiles.json` (default `~/.kloo/profiles.json`, falls back to `~/.config/kloo/`). |
 

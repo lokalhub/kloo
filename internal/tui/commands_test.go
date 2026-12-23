@@ -574,3 +574,29 @@ func TestSlashRenameNoRunner(t *testing.T) {
 		t.Errorf("/rename with no runner should say so:\n%s", m.View())
 	}
 }
+
+// TestHeaderShowsSessionName: the header carries the session label (the /rename
+// name when set, else the id) so the user knows which conversation they are in.
+func TestHeaderShowsSessionName(t *testing.T) {
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, SessionName: "kloo-lokal"}), tw, th)
+	if !contains(m.View(), "kloo-lokal") {
+		t.Errorf("header should show the session name:\n%s", m.View())
+	}
+	m2 := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000}), tw, th)
+	if contains(m2.View(), "kloo ·") {
+		t.Errorf("empty session name should not add a separator:\n%s", m2.View())
+	}
+}
+
+// TestSlashRenameUpdatesHeader: after /rename the header shows the new name.
+func TestSlashRenameUpdatesHeader(t *testing.T) {
+	r := &renameRunner{id: "20260101-120000"}
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	m = typeAndEnter(m, "/rename kloo-lokal")
+	if !contains(m.View(), "kloo-lokal") {
+		t.Errorf("header should show the new session name after /rename:\n%s", m.View())
+	}
+	if m.sessionName != "kloo-lokal" {
+		t.Errorf("model sessionName = %q, want kloo-lokal", m.sessionName)
+	}
+}

@@ -21,7 +21,13 @@ import (
 
 // Session is one persisted conversation plus the metadata to list/resume it.
 type Session struct {
-	ID    string `json:"id"`
+	ID string `json:"id"`
+	// Name is the user-chosen name from /rename (letters, digits, '-' and '_',
+	// the same charset as an id). It is a LABEL, not the file name: renaming
+	// sets Name and saves in place, so the session file (and the id printed on
+	// exit, which keys the resume hint) never has to move. --resume accepts a
+	// name or an id; Resolve tries the id first and then the name.
+	Name  string `json:"name,omitempty"`
 	Title string `json:"title"`
 	Model string `json:"model"`
 	// Provider and Endpoint travel WITH Model, because a model id is only meaningful
@@ -67,9 +73,29 @@ type DisplayItem struct {
 // Meta is the listing view (no messages) for the launch picker.
 type Meta struct {
 	ID      string
+	Name    string
 	Title   string
 	Runs    int
 	Updated time.Time
+}
+
+// Label is the human-facing label for a session: its name when set, else its id.
+func (m Meta) Label() string {
+	if m.Name != "" {
+		return m.Name
+	}
+	return m.ID
+}
+
+// Label is the human-facing label for a session: its name when set, else its id.
+func (s *Session) Label() string {
+	if s == nil {
+		return ""
+	}
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.ID
 }
 
 // Store is the on-disk session store for one workspace.
@@ -172,7 +198,7 @@ func (s *Store) List() ([]Meta, error) {
 		if err != nil {
 			continue
 		}
-		metas = append(metas, Meta{ID: sess.ID, Title: sess.Title, Runs: sess.Runs, Updated: sess.Updated})
+		metas = append(metas, Meta{ID: sess.ID, Name: sess.Name, Title: sess.Title, Runs: sess.Runs, Updated: sess.Updated})
 	}
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
 	return metas, nil
@@ -180,6 +206,73 @@ func (s *Store) List() ([]Meta, error) {
 
 // Load reads a session by id.
 func (s *Store) Load(id string) (*Session, error) { return s.load(filepath.Join(s.dir, id+".json")) }
+
+// Resolve loads a session by id OR by its /rename name. The id is tried first
+// (it is the file name, so it is unambiguous); a name is matched against the
+// saved sessions' Name field, and the most recently updated match wins if two
+// sessions were ever given the same name (SetName refuses a collision, so this
+// only covers files edited by hand). The returned error names the lookup so a
+// typo reads "no session named or id'd ...".
+func (s *Store) Resolve(nameOrID string) (*Session, error) {
+	if nameOrID == "" {
+		return nil, fmt.Errorf("session: resolve: empty id")
+	}
+	if sess, err := s.Load(nameOrID); err == nil {
+		return sess, nil
+	}
+	metas, err := s.List()
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range metas {
+		if m.Name == nameOrID {
+			return s.Load(m.ID)
+		}
+	}
+	return nil, fmt.Errorf("session: no session named or id'd %q (see: kloo sessions)", nameOrID)
+}
+
+// SetName gives a session a user-facing name and persists it in place (the file
+// is not moved — the id stays the filename). A name must satisfy ValidID (the
+// same letters/digits/'-'/'_' rule as an id) and must not collide with another
+// session's name or id. An empty name clears it. On error the old name is kept.
+func (s *Store) SetName(sess *Session, name string) error {
+	if sess == nil {
+		return fmt.Errorf("session: rename: no session")
+	}
+	if name == "" {
+		sess.Name = ""
+		return s.Save(sess)
+	}
+	if !ValidID(name) {
+		return fmt.Errorf("session: rename: %q is not a valid name (letters, digits, '-' and '_' only, max %d)", name, maxIDLen)
+	}
+	if name == sess.Name {
+		return nil
+	}
+	metas, err := s.List()
+	if err != nil {
+		return err
+	}
+	for _, m := range metas {
+		if m.ID == sess.ID {
+			continue
+		}
+		if m.ID == name {
+			return fmt.Errorf("session: rename: %q is another session's id", name)
+		}
+		if m.Name == name {
+			return fmt.Errorf("session: rename: %q is already the name of session %s", name, m.ID)
+		}
+	}
+	old := sess.Name
+	sess.Name = name
+	if err := s.Save(sess); err != nil {
+		sess.Name = old
+		return err
+	}
+	return nil
+}
 
 func (s *Store) load(path string) (*Session, error) {
 	data, err := os.ReadFile(path)

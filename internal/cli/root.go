@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lokalhub/kloo/internal/config"
+	"github.com/lokalhub/kloo/internal/session"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -484,6 +485,21 @@ func NewRootCmd(deps Deps) *cobra.Command {
 				if cfg.BenchmarkMode {
 					return exitError{code: benchmarkExitConfigError, err: fmt.Errorf("--benchmark requires a task argument")}
 				}
+				// A bare `--resume` (no value, NoOptDefVal "-") lists the saved
+				// sessions instead of resuming one — the user asked to resume but
+				// did not say which.
+				if flagResume == "-" {
+					cwd, cerr := os.Getwd()
+					if cerr != nil {
+						return cerr
+					}
+					metas, lerr := session.NewStore(cwd).List()
+					if lerr != nil {
+						return lerr
+					}
+					writeSessionsListForBareResume(deps.Out, metas)
+					return nil
+				}
 				// No task argument → launch the interactive TUI session (the
 				// autonomous loop under the Bubble Tea UI).
 				return deps.LaunchTUI(cfg, flags, flagVerify, lopts, SessionOpts{New: flagNewSess, ResumeID: flagResume}, flagProfile, deps.Getenv)
@@ -535,7 +551,10 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.StringVar(&flagPromptFile, "prompt-file", "", "read the task from this file instead of the positional argument (for a task too long for argv)")
 	f.BoolVar(&flagBenchmark, "benchmark", false, "automation preset: run task loop with JSON summary and stable benchmark exit codes")
 	f.BoolVar(&flagNewSess, "new", false, "start a fresh session (the default; sessions are no longer auto-resumed)")
-	f.StringVar(&flagResume, "resume", "", "resume a specific saved session by id (printed on exit; see {workspace}/.kloo/sessions)")
+	f.StringVar(&flagResume, "resume", "", "resume a saved session by name or id (bare --resume lists the sessions; see `kloo sessions`)")
+	// Allow a bare `--resume` with no value: it lists the sessions rather than
+	// erroring, so a user who forgot the name can see the options.
+	f.Lookup("resume").NoOptDefVal = "-"
 	f.BoolVar(&flagNoMCP, "no-mcp", false, "disable all MCP servers for this run (overrides KLOO_MCP and the profile's mcpServers)")
 	f.StringVar(&flagLint, "lint", "", "override kloo's auto-detected fast lint command (advisory; runs on edited files after each edit)")
 	f.BoolVar(&flagNoLint, "no-lint", false, "disable the fast advisory lint step (lint is on by default when a linter is detected)")
@@ -566,6 +585,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	cmd.AddCommand(newProbeCmd(&deps))
 	cmd.AddCommand(newTokensCmd(&deps))
 	cmd.AddCommand(newContextCmd(&deps))
+	cmd.AddCommand(newSessionsCmd(&deps))
 	cmd.SetVersionTemplate("kloo {{.Version}}\n")
 	return cmd
 }
