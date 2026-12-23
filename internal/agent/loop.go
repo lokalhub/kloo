@@ -1289,13 +1289,14 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 				step-- // no work happened; a forced rebuild must not eat the step budget
 				continue
 			}
-			// RECOVERABLE LENGTH STOP (KLOO_LENGTH_RECOVERY=1, default off). The model
-			// burned its whole output budget on thinking (finish_reason=length) and
-			// returned nothing usable. Left alone, one thinking blowout ends the run
-			// (runawayThinkingError). Pi treats this as recoverable: omit the failed
-			// attempt, compact, retry the turn once. Bounded to ONE recovery per run,
-			// so a model that cannot produce anything still ends the run exactly as
-			// before, with the original error.
+			// RECOVERABLE LENGTH STOP (ON by default, like Pi; KLOO_LENGTH_RECOVERY=0
+			// restores the old fatal path). The model burned its whole output budget
+			// on thinking (finish_reason=length) and returned nothing usable. Left
+			// alone, one thinking blowout ends the run (runawayThinkingError). Pi
+			// treats this as recoverable: omit the failed attempt, compact, retry the
+			// turn once. Bounded to ONE recovery per run, so a model that cannot
+			// produce anything still ends the run exactly as before, with the
+			// original error.
 			if lengthRecovery() && !lengthRecoveryAttempted && errors.Is(err, ErrNoUsableContent) && msg.FinishReason == "length" {
 				lengthRecoveryAttempted = true
 				lengthRecoveries++
@@ -4209,9 +4210,9 @@ func emptyTurnRecovery() bool { return envOnDefault("KLOO_EMPTY_TURN_RECOVERY") 
 
 // lengthRecovery reports whether a length stop with no usable content is
 // RECOVERED (drop the failed reply, compact, retry once) instead of ending the
-// run (KLOO_LENGTH_RECOVERY=1). Off by default: every path stays byte-identical
-// until the counter says whether it helps.
-func lengthRecovery() bool { return envOnAgent("KLOO_LENGTH_RECOVERY") }
+// run. ON by default, matching Pi: KLOO_LENGTH_RECOVERY=0 restores the old
+// fatal path.
+func lengthRecovery() bool { return envOnDefault("KLOO_LENGTH_RECOVERY") }
 
 // lengthRecoveryCorrective is the one-shot nudge after a recoverable length stop.
 // The failed assistant reply has been dropped and the context compacted, so the

@@ -104,7 +104,7 @@ three recoveries, instead of ending the run.
 *Why:* one blank response from a local endpoint discarded 14 good steps and a
 correct edit with 45 steps of budget left.
 
-### `KLOO_LENGTH_RECOVERY=1` — a thinking blowout is not fatal (opt-in, OFF by default)
+### `KLOO_LENGTH_RECOVERY=0` — a thinking blowout is not fatal (ON by default)
 A `finish_reason=length` turn that produced no usable content (no tool call, no
 usable text) is **recovered** instead of ending the run: the failed reply is
 dropped, the context is compacted, a corrective is injected, and the step is
@@ -115,18 +115,18 @@ is fatal exactly as before.
 disabled, but when that retry also returns nothing usable the run ends as
 `ErrNoUsableContent`. A small local model that thinks until its output budget is
 exhausted can end a long task on a single blowout. This mirrors Pi's recoverable
-length stop: omit the failed attempt, compact, retry the turn once.
+length stop: omit the failed attempt, compact, retry the turn once. **ON by
+default**, matching Pi; `KLOO_LENGTH_RECOVERY=0` restores the old fatal path.
 
-Ships **dark** (default off) with a counter: `Report.LengthRecoveries` →
-`length_recoveries` in the headless JSON (omitted when zero, so a run without it
-is byte-identical).
+Counter: `Report.LengthRecoveries` → `length_recoveries` in the headless JSON
+(omitted when zero, so a run without it is byte-identical).
 
 **Silent context overflow.** The same flag teaches `complete()` to recognise
 MiMo-style silent overflow — a length stop with zero output while the prompt
 filled the window — as a context overflow, shrinking the window and rebuilding
 via the existing `errContextShrunk` path instead of handing the empty turn to
-`runawayThinkingError`. Both halves are off when the flag is off, so the
-default path is byte-identical.
+`runawayThinkingError`. `KLOO_LENGTH_RECOVERY=0` turns both halves off, restoring
+the old default path byte-for-byte.
 
 ### `KLOO_KEEP_WORK_ON_FAIL=1` — do not delete work you did correctly
 Narrows the rollback to outcomes where the tree is untrustworthy (internal error,

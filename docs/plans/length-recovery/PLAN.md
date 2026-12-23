@@ -26,11 +26,11 @@ Two related gaps:
 
 ## Scope (this change)
 
-Ship the highest-value piece first, **opt-in with a counter**, per kloo's
-conventions:
+Ship the highest-value piece first, **ON by default with a counter** (Pi
+parity), with `KLOO_LENGTH_RECOVERY=0` as the kill switch:
 
-- `KLOO_LENGTH_RECOVERY` (env, default **off**) — enable the recoverable
-  length-stop path.
+- `KLOO_LENGTH_RECOVERY` (env, default **on**) — the recoverable length-stop
+  path; `=0` restores the old fatal path.
 - A `RailLengthRecovery` soft rail (recorded in `Report.RailFires`) so the
   recovery is observable in the summary and headless JSON.
 - `Report.LengthRecoveries` counter (JSON `length_recoveries,omitempty`) so a
@@ -55,8 +55,8 @@ tool call, no usable content) AND the recovery has not yet been spent this run:
 Bounded: at most ONE recovery per run (`lengthRecoveryAttempted`). A second
 length stop is fatal exactly as before, with the original message.
 
-When the env flag is off, every existing path is byte-identical (no new rail,
-no new counter, no changed error).
+When `KLOO_LENGTH_RECOVERY=0`, every existing path is byte-identical (no new
+rail, no new counter, no changed error).
 
 ### Silent-overflow detection (same change)
 

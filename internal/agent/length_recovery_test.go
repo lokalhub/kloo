@@ -37,23 +37,24 @@ func lengthStopResp(t *testing.T, reasoningChars, promptTokens, completionTokens
 	return string(b)
 }
 
-// TestLengthRecoveryIsOptIn: KLOO_LENGTH_RECOVERY is off by default; =1 turns it on.
-func TestLengthRecoveryIsOptIn(t *testing.T) {
+// TestLengthRecoveryOnByDefault: KLOO_LENGTH_RECOVERY is ON by default (Pi
+// parity); =0 restores the old fatal path.
+func TestLengthRecoveryOnByDefault(t *testing.T) {
 	t.Setenv("KLOO_LENGTH_RECOVERY", "")
-	if lengthRecovery() {
-		t.Fatal("length recovery must be OFF by default (ships dark)")
-	}
-	t.Setenv("KLOO_LENGTH_RECOVERY", "1")
 	if !lengthRecovery() {
-		t.Fatal("KLOO_LENGTH_RECOVERY=1 must enable the recovery")
+		t.Fatal("length recovery must be ON by default (Pi parity)")
+	}
+	t.Setenv("KLOO_LENGTH_RECOVERY", "0")
+	if lengthRecovery() {
+		t.Fatal("KLOO_LENGTH_RECOVERY=0 must disable the recovery")
 	}
 }
 
-// TestLengthRecoveryDefaultOffIsFatal: with the flag off, a length stop with no
-// usable content ends the run exactly as before — ErrNoUsableContent, no rail,
+// TestLengthRecoveryDisabledIsFatal: with the flag off (=0), a length stop with
+// no usable content ends the run exactly as before — ErrNoUsableContent, no rail,
 // no counter. This is the byte-identical negative control.
-func TestLengthRecoveryDefaultOffIsFatal(t *testing.T) {
-	t.Setenv("KLOO_LENGTH_RECOVERY", "")
+func TestLengthRecoveryDisabledIsFatal(t *testing.T) {
+	t.Setenv("KLOO_LENGTH_RECOVERY", "0")
 	// The empty-turn rail (KLOO_EMPTY_TURN_RECOVERY, ON by default) would otherwise
 	// recover this same ErrNoUsableContent and keep the run alive. Disable it so the
 	// assertion is about the length-stop path alone: with the flag off, a length
