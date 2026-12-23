@@ -657,6 +657,7 @@ func (r *LoopRunner) applyRuntime(runtime RuntimeConfig) {
 	}
 	r.loop.Temperature = runtime.Temperature
 	r.loop.NoThink = runtime.NoThink
+	r.loop.ReasoningEffort = runtime.ReasoningEffort
 	if runtime.NewClient != nil {
 		r.loop.Client = runtime.NewClient(runtime.Endpoint, runtime.Model, runtime.APIKey)
 	}

@@ -133,6 +133,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashSession(), nil
 	case "/copy":
 		return m.copyLastReply()
+	case "/thinking":
+		return m.slashThinking(arg), nil
 	case "/rename":
 		return m.slashRename(arg), nil
 	case "/export":
@@ -537,6 +539,82 @@ func (m Model) slashMode(value string) Model {
 	}
 }
 
+// thinkingLevels are the /thinking values, Pi parity: "off" maps to the "none"
+// effort, the three named levels map straight to ReasoningEffort. "" clears the
+// override (back to the backend default, which is what a fresh launch sends).
+var thinkingLevels = []string{"off", "low", "medium", "high"}
+
+// slashThinking sets the reasoning effort for subsequent runs (Pi parity for
+// /thinking [level]). With no argument it reports the current level and lists
+// the valid ones. "off" (and "none") sends reasoning_effort=none; low/medium/high
+// send that level; "default" (or "reset") clears the override back to the
+// launch baseline. A launch --no-think (NoThinkLocked) is the hard off switch
+// and cannot be overridden here — the command says so instead of silently
+// doing nothing.
+func (m Model) slashThinking(value string) Model {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		cur := m.thinkingLabel()
+		return m.appendItem(infoItem{text: fmt.Sprintf("thinking: %s (use /thinking %s, or /thinking default to clear)", cur, strings.Join(thinkingLevels, "|"))})
+	}
+	if m.runtime.NoThinkLocked {
+		return m.appendItem(infoItem{text: "thinking: disabled for this session by --no-think (restart without the flag to change it)"})
+	}
+	// The launch/profile NoThink value is the off baseline: /thinking default
+	// returns to it, and only an explicit level (off/none/low/medium/high)
+	// turns thinking on. A profile's noThink:true sets NoThink without
+	// NoThinkExplicit, so NoThinkLocked is false and it must not be cleared by
+	// anything but a deliberate level.
+	baseline := m.runtime.NoThinkBaseline || m.runtime.NoThinkLocked
+	switch value {
+	case "off", "none":
+		m.runtime.ReasoningEffort = "none"
+	case "low", "medium", "high":
+		m.runtime.ReasoningEffort = value
+	case "on", "default", "reset":
+		m.runtime.ReasoningEffort = ""
+	default:
+		return m.appendItem(infoItem{text: fmt.Sprintf("thinking: invalid level %q (valid: %s, default)", value, strings.Join(thinkingLevels, ", "))})
+	}
+	m.runtime.NoThink = thinkingNoThink(m.runtime.NoThinkLocked, baseline, m.runtime.ReasoningEffort)
+	return m.appendItem(infoItem{text: "thinking: " + m.thinkingLabel() + " — applies to the next run"})
+}
+
+// thinkingNoThink derives the loop's NoThink switch from the three inputs that
+// decide whether thinking is off: a locked launch flag, the launch/profile
+// noThink baseline, and the in-session /thinking level. An explicit level
+// (low/medium/high) WINS over the baseline — a /reload or /profile against a
+// config whose profile has noThink:true must not silently discard the level
+// the user just chose; only "default" (effort "") returns to the baseline.
+func thinkingNoThink(locked, baseline bool, effort string) bool {
+	if locked {
+		return true
+	}
+	if effort == "" {
+		return baseline
+	}
+	// Any explicit level (including "none" for /thinking off) is the user's
+	// choice: the baseline does not get to override it. "none" already sends
+	// reasoning_effort=none through withThinkingControl.
+	return false
+}
+
+// thinkingLabel is the current thinking level as shown in the header and by
+// /thinking with no argument.
+func (m Model) thinkingLabel() string {
+	switch {
+	case m.runtime.NoThinkLocked || m.runtime.NoThink:
+		return "off"
+	case m.runtime.ReasoningEffort != "":
+		if m.runtime.ReasoningEffort == "none" {
+			return "off"
+		}
+		return m.runtime.ReasoningEffort
+	default:
+		return "default"
+	}
+}
+
 // slashProvider switches the active provider (endpoint+key) for the next run
 // without restarting kloo. With no argument it lists available providers from
 // the profile. With a name it applies that provider's endpoint+key immediately.
@@ -602,7 +680,17 @@ func (m Model) slashProfile(path string) Model {
 		// Keep the current runtime/profile intact; surface a clear, secret-free error.
 		return m.appendItem(infoItem{text: "profile: could not load " + path + " — " + oneLineErr(err)})
 	}
+	// The /thinking level is a session choice, not a profile knob: keep it
+	// across a profile switch (the closure builds a fresh RuntimeConfig
+	// without it). The noThink baseline follows the NEW profile, unless the
+	// launch flag locked it.
+	effort := m.runtime.ReasoningEffort
+	locked := m.runtime.NoThinkLocked || rc.NoThinkLocked
 	m.runtime = rc
+	m.runtime.NoThinkLocked = locked
+	m.runtime.NoThinkBaseline = rc.NoThink || locked
+	m.runtime.ReasoningEffort = effort
+	m.runtime.NoThink = thinkingNoThink(locked, m.runtime.NoThinkBaseline, effort)
 	m.profilePath = path
 	if rc.Model != "" {
 		m.modelName = rc.Model
@@ -653,7 +741,16 @@ func (m Model) slashReload() Model {
 	}
 	m.skills, m.skillDiags = res.Skills, res.SkillDiag
 	m.prompts, m.promptDiags = res.Prompts, res.PromptDiag
+	// Keep the session's /thinking level across the reload (the closure
+	// builds a fresh RuntimeConfig without it); the noThink baseline follows
+	// the reloaded config unless the launch flag locked it.
+	effort := m.runtime.ReasoningEffort
+	locked := m.runtime.NoThinkLocked || res.Runtime.NoThinkLocked
 	m.runtime = res.Runtime
+	m.runtime.NoThinkLocked = locked
+	m.runtime.NoThinkBaseline = res.Runtime.NoThink || locked
+	m.runtime.ReasoningEffort = effort
+	m.runtime.NoThink = thinkingNoThink(locked, m.runtime.NoThinkBaseline, effort)
 	if res.Runtime.Model != "" {
 		m.modelName = res.Runtime.Model
 		m.status.model = res.Runtime.Model

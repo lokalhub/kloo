@@ -1134,3 +1134,19 @@ func TestOverflowShrinkIsBoundedPerRun(t *testing.T) {
 		t.Errorf("after %d shrinks the window is %d — below the 8000 floor", maxContextShrinks, w)
 	}
 }
+
+// The /thinking level reaches the request through withThinkingControl: the level
+// is sent as ReasoningEffort, NoThink still wins as "none", and an empty level
+// leaves the request without a reasoning_effort field.
+func TestWithThinkingControl(t *testing.T) {
+	req := llm.ChatRequest{Model: "m"}
+	if got := (&Loop{ReasoningEffort: "high"}).withThinkingControl(req); got.ReasoningEffort != "high" {
+		t.Errorf("ReasoningEffort = %q, want high", got.ReasoningEffort)
+	}
+	if got := (&Loop{NoThink: true, ReasoningEffort: "high"}).withThinkingControl(req); got.ReasoningEffort != "none" {
+		t.Errorf("NoThink should win: ReasoningEffort = %q, want none", got.ReasoningEffort)
+	}
+	if got := (&Loop{}).withThinkingControl(req); got.ReasoningEffort != "" {
+		t.Errorf("empty level should leave the request untouched, got %q", got.ReasoningEffort)
+	}
+}

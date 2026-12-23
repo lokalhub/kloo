@@ -274,6 +274,13 @@ hint from overlapping even at 80×24.
 - `/copy` — copy the last assistant reply to the clipboard (Pi parity; the slash
   twin of `Ctrl-Y`): the same `lastAssistantText()` source and the same OSC 52
   write, so tool-call syntax is stripped and the terminal needs OSC 52 support.
+- `/thinking [level]` — set the **reasoning effort** for subsequent runs in the
+  session (Pi parity): `off` (or `none`) sends `reasoning_effort: none`,
+  `low`/`medium`/`high` send that level, and `default` clears the override back
+  to the backend default. With no argument it reports the current level and the
+  valid options. A launch `--no-think` is the hard off switch and cannot be
+  overridden from `/thinking`. When the level is not the default the header
+  shows `· thinking <level>`.
 - `/session` — show the current session's info and statistics (Pi parity):
   id, `/rename` name, title, model, run count, carried-message and transcript
   block counts, and the token usage measured for this session this launch (the

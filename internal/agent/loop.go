@@ -82,6 +82,10 @@ type Loop struct {
 	Model       string
 	Temperature float64
 	NoThink     bool
+	// ReasoningEffort is the /thinking level for this run ("none", "low", "medium",
+	// "high"); empty leaves the request without a reasoning_effort field. NoThink
+	// wins over it ("none").
+	ReasoningEffort string
 
 	// Subagents. SubagentDepth is how many levels may delegate (0 ⇒
 	// DefaultMaxSubagentDepth = 1: the top level delegates, children may not).
@@ -4965,8 +4969,12 @@ func (l *Loop) complete(ctx context.Context, req llm.ChatRequest) (llm.ChatRespo
 }
 
 func (l *Loop) withThinkingControl(req llm.ChatRequest) llm.ChatRequest {
+	// NoThink (launch --no-think / profile noThink) is the hard off switch; the
+	// in-session /thinking level applies only when thinking is not disabled.
 	if l.NoThink {
 		req.ReasoningEffort = "none"
+	} else if l.ReasoningEffort != "" {
+		req.ReasoningEffort = l.ReasoningEffort
 	}
 	return req
 }

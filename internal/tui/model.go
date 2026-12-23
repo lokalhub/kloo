@@ -215,7 +215,9 @@ type Config struct {
 	ToolFormat    string
 	NoThink       bool
 	NoThinkLocked bool
-	NewClient     func(endpoint, model, apiKey string) llm.LLMClient
+	// ReasoningEffort is the /thinking level applied to subsequent runs.
+	ReasoningEffort string
+	NewClient       func(endpoint, model, apiKey string) llm.LLMClient
 	// ProfilePath and Getenv let the TUI load the profile's providers block live
 	// for the /provider command (switch endpoint+key without restarting kloo).
 	ProfilePath string
@@ -276,17 +278,19 @@ func New(cfg Config) Model {
 		}
 	}
 	runtime := RuntimeConfig{
-		Provider:      cfg.Provider,
-		Endpoint:      cfg.Endpoint,
-		APIKey:        cfg.APIKey,
-		Model:         modelName,
-		ContextTokens: cfg.ContextTokens,
-		Temperature:   cfg.Temperature,
-		ToolFormat:    cfg.ToolFormat,
-		NoThink:       cfg.NoThink,
-		NoThinkLocked: cfg.NoThinkLocked,
-		NewClient:     newClient,
-		UseNewClient:  useNewClient,
+		Provider:        cfg.Provider,
+		Endpoint:        cfg.Endpoint,
+		APIKey:          cfg.APIKey,
+		Model:           modelName,
+		ContextTokens:   cfg.ContextTokens,
+		Temperature:     cfg.Temperature,
+		ToolFormat:      cfg.ToolFormat,
+		NoThink:         cfg.NoThink,
+		NoThinkLocked:   cfg.NoThinkLocked,
+		ReasoningEffort: cfg.ReasoningEffort,
+		NoThinkBaseline: cfg.NoThink || cfg.NoThinkLocked,
+		NewClient:       newClient,
+		UseNewClient:    useNewClient,
 	}
 	if runtime.ContextTokens == 0 {
 		runtime.ContextTokens = config.DefaultMaxContextTokens
