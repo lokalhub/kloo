@@ -51,3 +51,32 @@ func TestTrustProjectEnvAndFlagPrecedence(t *testing.T) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// TrustSource names the rung that turned trust on: "flag" for --trust, "env"
+// for a truthy KLOO_TRUST_PROJECT, "" otherwise (doctor reports it).
+func TestTrustSource(t *testing.T) {
+	cases := []struct {
+		name string
+		env  string
+		flag *bool
+		want string
+	}{
+		{"unset", "", nil, ""},
+		{"env on", "1", nil, "env"},
+		{"env off", "0", nil, ""},
+		{"flag on", "", boolPtr(true), "flag"},
+		{"flag on beats env", "1", boolPtr(true), "flag"},
+		{"flag off beats env", "1", boolPtr(false), ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Resolve(Flags{TrustProject: tc.flag}, envFunc(map[string]string{EnvTrustProject: tc.env}), "")
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			if cfg.TrustSource != tc.want {
+				t.Errorf("TrustSource = %q, want %q", cfg.TrustSource, tc.want)
+			}
+		})
+	}
+}

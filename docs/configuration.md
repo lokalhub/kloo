@@ -561,7 +561,7 @@ via `--file`, not both. The command always exits 0; scripts read `fits`.
 | `KLOO_PI_COMPACT` | `1` to use Pi-style compaction (reserve-token trigger, `keepRecentTokens` cut, structured LLM summary) instead of the structural fold. Off by default — same as `--pi-compact`. |
 | `KLOO_SKILLS` | Comma-separated extra skill paths (same as `--skills`), added on top of the default skill locations. `--skills` overrides it; the profile `skills` key is the lower rung. See [skills.md](skills.md). |
 | `KLOO_PROMPTS` | Comma-separated extra prompt-template paths (same as `--prompts`), added on top of `~/.kloo/prompts` and `<cwd>/.kloo/prompts`. `--prompts` overrides it; the profile `prompts` key is the lower rung. See [prompts.md](prompts.md). |
-| `KLOO_TRUST_PROJECT` | `1`/`true`/`yes`/`on` trusts the current project for this run (same as `--trust`): its project skills and prompt templates load and the directory is saved to `~/.kloo/settings.json`. `--trust` overrides it. See [Project trust](skills.md#project-trust). |
+| `KLOO_TRUST_PROJECT` | `1`/`true`/`yes`/`on` trusts the current project (same as `--trust`): its project skills and prompt templates load and the directory is saved to `~/.kloo/settings.json`. A falsey value turns the env rung off and saves nothing; `--trust` overrides it. See [Project trust](skills.md#project-trust). |
 | `KLOO_COMPACT_RESERVE_TOKENS` | Pi compaction: headroom below the window at which compaction starts (default `16384`). |
 | `KLOO_COMPACT_KEEP_RECENT_TOKENS` | Pi compaction: recent tokens kept verbatim after the cut point (default `20000`). |
 | `KLOO_DISTILL` | `0`/`false`/`no`/`off` to disable the [compaction distiller](#the-compaction-distiller). On by default. |

@@ -44,17 +44,38 @@ func projectTrusted(cwd string, cfg config.Config) bool {
 }
 
 // projectTrustSource names where the trust decision for cwd came from, for
-// doctor: "flag" (--trust / KLOO_TRUST_PROJECT), "settings" (~/.kloo/settings.json),
-// or "untrusted". cfg.TrustProject is the resolved flag+env value, so a false
-// cfg.TrustProject falls through to the saved list.
+// doctor: "flag" (--trust), "env" (KLOO_TRUST_PROJECT), "settings"
+// (~/.kloo/settings.json), or "untrusted". cfg.TrustSource carries the flag/env
+// rung; a false cfg.TrustProject falls through to the saved list.
 func projectTrustSource(cwd string, cfg config.Config) string {
 	if cfg.TrustProject {
+		if cfg.TrustSource != "" {
+			return cfg.TrustSource
+		}
 		return "flag"
 	}
 	if projectTrusted(cwd, cfg) {
 		return "settings"
 	}
 	return "untrusted"
+}
+
+// persistProjectTrust saves cwd to the trusted list when this run was started
+// with --trust / KLOO_TRUST_PROJECT. The help and docs promise the flag
+// "remembers the directory in ~/.kloo/settings.json", so the entry paths call
+// this once before dispatch; later runs from the same project (or any
+// subdirectory) are trusted without the flag. Called only when cfg.TrustProject
+// is true: an untrusted run never touches the settings file.
+//
+// A save failure is logged and the run continues — --trust still loads the
+// project's resources for this run even if the settings file cannot be written.
+func persistProjectTrust(cwd string, cfg config.Config, logf func(string, ...any)) {
+	if !cfg.TrustProject {
+		return
+	}
+	if _, err := trust.Trust("", cwd); err != nil {
+		logIf(logf, "trust: could not save project trust to ~/.kloo/settings.json: %v", err)
+	}
 }
 
 // projectHasResources reports whether the project at cwd contains any project
@@ -114,11 +135,6 @@ func hasFiles(dir string) bool {
 // the normalised key written.
 func trustProject(cwd string) (string, error) {
 	return trust.Trust("", cwd)
-}
-
-// untrustProject removes cwd from the trusted list.
-func untrustProject(cwd string) error {
-	return trust.Untrust("", cwd)
 }
 
 // skillsInstructions returns the system-prompt section advertising the loaded

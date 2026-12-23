@@ -515,11 +515,23 @@ func NewRootCmd(deps Deps) *cobra.Command {
 					writeSessionsListForBareResume(deps.Out, metas)
 					return nil
 				}
+				// --trust / KLOO_TRUST_PROJECT promise to remember the directory:
+				// save it before launching so the next run (and any subdirectory)
+				// is trusted without the flag.
+				if cwd, cerr := os.Getwd(); cerr == nil {
+					persistProjectTrust(cwd, cfg, writerLogf(deps.Err))
+				}
 				// No task argument → launch the interactive TUI session (the
 				// autonomous loop under the Bubble Tea UI).
 				return deps.LaunchTUI(cfg, flags, flagVerify, lopts, SessionOpts{New: flagNewSess, ResumeID: flagResume}, flagProfile, deps.Getenv)
 			}
 
+			// --trust / KLOO_TRUST_PROJECT promise to remember the directory: save
+			// it before the headless run so later runs from this project are
+			// trusted without the flag.
+			if cwd, cerr := os.Getwd(); cerr == nil {
+				persistProjectTrust(cwd, cfg, writerLogf(deps.Err))
+			}
 			return deps.RunHeadless(cfg, task, flagVerify, lopts, deps.Out)
 		},
 	}

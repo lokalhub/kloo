@@ -220,9 +220,10 @@ otherwise:
   loaded. User-level locations (`~/.kloo/skills`, `~/.agents/skills`,
   `~/.kloo/prompts`) and explicit `--skills` / `--prompts` paths are always
   loaded.
-- **`--trust`** (or `KLOO_TRUST_PROJECT=1`) trusts the project for this run and
-  saves the directory to `~/.kloo/settings.json`. `--trust=false` overrides a
-  truthy env.
+- **`--trust`** (or `KLOO_TRUST_PROJECT=1`) trusts the project and saves the
+  directory to `~/.kloo/settings.json`, so later runs from it (or any
+  subdirectory) are trusted without the flag. `--trust=false` overrides a
+  truthy env and saves nothing.
 - **`kloo trust [path]`** / **`kloo untrust [path]`** add or remove a project in
   `~/.kloo/settings.json` (`trustedProjects`). With no path, the current
   directory. A trusted root covers every directory under it.

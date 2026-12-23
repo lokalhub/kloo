@@ -269,11 +269,14 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		// same cwd the CLI resolved skills/prompts from. The responder saves the
 		// answer to ~/.kloo/settings.json (trustProject) and returns the key.
 		TrustProjectDir: cwd,
+		// y saves the trust; n is a no-op on disk — declining "leaves it untrusted
+		// for the session" (trust.go), it must not rewrite the shared settings
+		// file or strip an existing saved trust.
 		TrustProject: func(ok bool) (string, error) {
 			if ok {
 				return trustProject(cwd)
 			}
-			return trust.Normalize(cwd), untrustProject(cwd)
+			return trust.Normalize(cwd), nil
 		},
 		SessionName: sess.Label(),
 	})

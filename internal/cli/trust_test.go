@@ -114,8 +114,13 @@ func TestMalformedSettingsIsUntrusted(t *testing.T) {
 	}
 }
 
-// --trust reaches cfg.TrustProject through the real root command.
+// --trust reaches cfg.TrustProject through the real root command and PERSISTS
+// the directory to ~/.kloo/settings.json: the help/docs promise --trust
+// remembers the project, so a later run without the flag is still trusted.
 func TestTrustFlagReachesConfig(t *testing.T) {
+	home := isolateHome(t)
+	proj := t.TempDir()
+	t.Chdir(proj)
 	var gotCfg config.Config
 	deps := Deps{RunHeadless: func(cfg config.Config, _ string, _ string, _ lintOpts, _ io.Writer) error {
 		gotCfg = cfg
@@ -126,6 +131,100 @@ func TestTrustFlagReachesConfig(t *testing.T) {
 	}
 	if !gotCfg.TrustProject {
 		t.Fatalf("--trust did not reach config.TrustProject: %+v", gotCfg)
+	}
+	if ok, _ := trust.Trusted(home, proj); !ok {
+		t.Fatalf("--trust did not persist %s to %s", proj, trust.Path(home))
+	}
+}
+
+// KLOO_TRUST_PROJECT=1 persists the directory the same way --trust does.
+func TestTrustEnvPersists(t *testing.T) {
+	home := isolateHome(t)
+	proj := t.TempDir()
+	t.Chdir(proj)
+	deps := Deps{
+		Getenv: func(k string) string {
+			if k == config.EnvTrustProject {
+				return "1"
+			}
+			return ""
+		},
+		RunHeadless: func(config.Config, string, string, lintOpts, io.Writer) error { return nil },
+	}
+	if _, _, err := runCmd(t, deps, "--endpoint", "http://example.test/v1", "do a thing"); err != nil {
+		t.Fatalf("Execute error: %v", err)
+	}
+	if ok, _ := trust.Trusted(home, proj); !ok {
+		t.Fatalf("KLOO_TRUST_PROJECT=1 did not persist %s", proj)
+	}
+}
+
+// Without --trust / KLOO_TRUST_PROJECT nothing is written to the settings file.
+func TestNoTrustFlagDoesNotWriteSettings(t *testing.T) {
+	home := isolateHome(t)
+	proj := t.TempDir()
+	t.Chdir(proj)
+	deps := Deps{RunHeadless: func(config.Config, string, string, lintOpts, io.Writer) error { return nil }}
+	if _, _, err := runCmd(t, deps, "--endpoint", "http://example.test/v1", "do a thing"); err != nil {
+		t.Fatalf("Execute error: %v", err)
+	}
+	if _, err := os.Stat(trust.Path(home)); !os.IsNotExist(err) {
+		t.Fatalf("untrusted run wrote %s (err=%v)", trust.Path(home), err)
+	}
+}
+
+// The TUI trust responder: y saves the project to ~/.kloo/settings.json; n is a
+// no-op on disk — declining "leaves it untrusted for the session" and must not
+// rewrite the shared settings file or strip an existing saved trust.
+func TestTrustResponderDeclineDoesNotWrite(t *testing.T) {
+	home := isolateHome(t)
+	proj := t.TempDir()
+	path := trust.Path(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const sentinel = `{"theme":"dark","trustedProjects":[]}` + "\n"
+	if err := os.WriteFile(path, []byte(sentinel), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The responder the CLI wires for the TUI prompt (see defaultLaunchTUI).
+	respond := func(ok bool) (string, error) {
+		if ok {
+			return trustProject(proj)
+		}
+		return trust.Normalize(proj), nil
+	}
+	if _, err := respond(false); err != nil {
+		t.Fatalf("decline returned error: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("declining the trust prompt rewrote settings:\nbefore=%q\nafter=%q", before, after)
+	}
+	afterInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !afterInfo.ModTime().Equal(beforeInfo.ModTime()) {
+		t.Fatalf("declining the trust prompt touched settings mtime: %v → %v", beforeInfo.ModTime(), afterInfo.ModTime())
+	}
+	// y saves the trust.
+	if _, err := respond(true); err != nil {
+		t.Fatalf("trust returned error: %v", err)
+	}
+	if ok, _ := trust.Trusted(home, proj); !ok {
+		t.Fatal("y did not save the trust")
 	}
 }
 
@@ -197,15 +296,18 @@ func TestTuiTrustState(t *testing.T) {
 }
 
 // projectTrustSource names where the decision came from for doctor: flag beats
-// saved settings, and a false flag with a saved entry reports settings.
+// env beats saved settings, and a false flag with a saved entry reports settings.
 func TestProjectTrustSource(t *testing.T) {
 	isolateHome(t)
 	proj := t.TempDir()
 	if got := projectTrustSource(proj, config.Config{}); got != "untrusted" {
 		t.Fatalf("source = %q, want untrusted", got)
 	}
-	if got := projectTrustSource(proj, config.Config{TrustProject: true}); got != "flag" {
+	if got := projectTrustSource(proj, config.Config{TrustProject: true, TrustSource: "flag"}); got != "flag" {
 		t.Fatalf("source = %q, want flag", got)
+	}
+	if got := projectTrustSource(proj, config.Config{TrustProject: true, TrustSource: "env"}); got != "env" {
+		t.Fatalf("source = %q, want env", got)
 	}
 	if _, err := trust.Trust("", proj); err != nil {
 		t.Fatal(err)

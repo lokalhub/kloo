@@ -152,7 +152,7 @@ different profile with `/profile <path>`.
 | `kloo probe [--json]` | Run cheap tool-call, temp edit, and JSON-only capability checks in a temporary workspace, and report the context window the endpoint advertises against the one kloo will use. |
 | `kloo tokens [--json] "<task>"` | Estimate whether a task prompt fits the resolved context window. Reads the task from the argument or `--file`; starts nothing. |
 | `kloo sessions` | List the saved sessions in this workspace (id, `/rename` name, runs, last active, title). |
-| `kloo trust [path]` / `kloo untrust [path]` | Add or remove a project in `~/.kloo/settings.json`'s trusted list — project skills (`.kloo/skills`, `.agents/skills`) and prompt templates (`.kloo/prompts`) load only when the project is trusted. `--trust` trusts the current project for one run; the TUI asks `trust this project? [y/n]` on first use. |
+| `kloo trust [path]` / `kloo untrust [path]` | Add or remove a project in `~/.kloo/settings.json`'s trusted list — project skills (`.kloo/skills`, `.agents/skills`) and prompt templates (`.kloo/prompts`) load only when the project is trusted. `--trust` trusts the current project and saves it to the trusted list; the TUI asks `trust this project? [y/n]` on first use. |
 | `kloo export [name-or-id]` | Export a saved session as JSONL (default) or HTML (`--format`, `-o`); no name ⇒ the most recently updated session. |
 | `kloo "<task>"` | Run the autonomous loop non-interactively, streaming progress to stdout. |
 | `kloo --benchmark "<task>"` | Automation preset: task loop + JSON summary + stable exit codes. |
