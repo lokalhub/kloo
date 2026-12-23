@@ -14,6 +14,7 @@ type clipboardMsg struct{ chars int }
 // osc52Seq builds the OSC 52 "set clipboard" escape for text. OSC 52 lets a
 // terminal app write the system clipboard with no external tool (xclip/pbcopy) and
 // works over SSH — the terminal consumes the escape; it draws nothing.
+// Used by Ctrl+Y and /copy alike (copyLastReply).
 func osc52Seq(text string) string {
 	return "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(text)) + "\a"
 }
@@ -39,4 +40,15 @@ func (m Model) lastAssistantText() string {
 		}
 	}
 	return ""
+}
+
+// copyLastReply is the ONE copy path for both Ctrl+Y and /copy: it copies the
+// last assistant reply via OSC 52, or says there is nothing to copy yet. Sharing
+// it keeps the slash command and the key from drifting apart.
+func (m Model) copyLastReply() (tea.Model, tea.Cmd) {
+	text := m.lastAssistantText()
+	if text == "" {
+		return m.appendItem(infoItem{text: "nothing to copy yet"}), nil
+	}
+	return m, copyToClipboard(text)
 }

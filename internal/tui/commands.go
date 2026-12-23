@@ -131,6 +131,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashContext(), nil
 	case "/session":
 		return m.slashSession(), nil
+	case "/copy":
+		return m.copyLastReply()
 	case "/rename":
 		return m.slashRename(arg), nil
 	case "/export":

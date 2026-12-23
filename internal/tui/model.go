@@ -515,11 +515,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Copy the last assistant reply to the system clipboard (OSC 52). No external
 		// tool, works over SSH. Shift+drag native selection is the fallback where the
 		// terminal doesn't support OSC 52.
-		text := m.lastAssistantText()
-		if text == "" {
-			return m.appendItem(infoItem{text: "nothing to copy yet"}), nil
-		}
-		return m, copyToClipboard(text)
+		return m.copyLastReply()
 	case tea.KeyEnter:
 		return m.submit()
 	case tea.KeyCtrlO:
