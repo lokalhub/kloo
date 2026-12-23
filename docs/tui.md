@@ -271,9 +271,11 @@ hint from overlapping even at 80×24.
   run is active. See **[sessions.md](sessions.md#starting-fresh-new)**.
 - `/session` — show the current session's info and statistics (Pi parity):
   id, `/rename` name, title, model, run count, carried-message and transcript
-  block counts, and the token usage measured this launch (the session file
-  records no token total, so a freshly resumed session says "none measured this
-  launch" until its first run here). Read-only: no model call, no write. See
+  block counts, and the token usage measured for this session this launch (the
+  session file records no token total, so a freshly resumed session says "none
+  measured yet" until its first run here; `/new`, `/clone` and `/fork` reset the
+  counter). `model` is the active runtime model, so a `/model` switch shows at
+  once. Read-only: no model call, no write. See
   **[sessions.md](sessions.md#session-info-session)**.
 - `/skills`, `/prompts`, `/help` — list loaded skills, prompt templates, and all
   commands (including prompt templates as `/<name>`). Prompt templates are `.md`

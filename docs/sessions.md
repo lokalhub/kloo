@@ -78,7 +78,7 @@ session: kloo-lokal
   model: lokal/qwen2.5-coder
   runs: 2
   messages: 2  transcript: 6
-  tokens: 12.4k used this launch
+  tokens: 12.4k used this session
   created: 2026-06-22 13:00
   updated: 2026-06-22 13:40
 ```
@@ -90,9 +90,16 @@ session: kloo-lokal
   (the display blocks: user, assistant, tool) are read from the session as it
   stands now, so a `/rename`, `/new`, `/clone` or `/fork` earlier in the launch
   is reflected immediately.
-- `tokens` is the cumulative spend measured **this launch**. The session file
-  records no token total, so a freshly resumed session prints `none measured
-  this launch` until its first run here rather than inventing a number.
+- `tokens` is the cumulative spend measured for **the current session** this
+  launch. The session file records no token total, so a freshly resumed session
+  prints `none measured yet` until its first run here rather than inventing a
+  number, and `/new`, `/clone` and `/fork` start the new conversation at zero
+  instead of inheriting the spend of the session they branched from. A run that
+  genuinely used 0 tokens still counts as measured (`tokens: 0 used this
+  session`), distinct from no run yet.
+- `model` is the **active runtime** model/provider (what the next run will
+  send), so a `/model`, `/provider`, `/profile` or `/reload` switch is reflected
+  immediately rather than only after the next run.
 - `/session` is read-only: it assembles nothing, calls no model and writes
   nothing.
 

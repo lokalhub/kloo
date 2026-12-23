@@ -327,12 +327,23 @@ func (m Model) slashSession() Model {
 	if info.Title != "" {
 		fmt.Fprintf(&b, "  title: %s\n", info.Title)
 	}
-	model := info.Model
+	// The ACTIVE runtime model is what the next run will send, and /model, /provider,
+	// /profile and /reload change it immediately while the session's saved triple
+	// only catches up in applyRuntime at the next run. Prefer the live runtime so
+	// /session never shows the model the user just switched away from; fall back to
+	// the session's saved triple (then the launch model) when the runtime is empty
+	// (e.g. a test fake runner with no runtime wired).
+	model := m.runtime.Model
+	provider := m.runtime.Provider
+	if model == "" {
+		model = info.Model
+		provider = info.Provider
+	}
 	if model == "" {
 		model = m.modelName
 	}
-	if info.Provider != "" && model != "" {
-		model = info.Provider + "/" + model
+	if provider != "" && model != "" {
+		model = provider + "/" + model
 	}
 	if model == "" {
 		model = "(none)"
@@ -341,9 +352,9 @@ func (m Model) slashSession() Model {
 	fmt.Fprintf(&b, "  runs: %d\n", info.Runs)
 	fmt.Fprintf(&b, "  messages: %d  transcript: %d\n", info.Messages, info.Transcript)
 	if info.HasTokens {
-		fmt.Fprintf(&b, "  tokens: %s used this launch\n", human(info.TokensUsed))
+		fmt.Fprintf(&b, "  tokens: %s used this session\n", human(info.TokensUsed))
 	} else {
-		b.WriteString("  tokens: none measured this launch\n")
+		b.WriteString("  tokens: none measured yet — no run has completed in this session\n")
 	}
 	if info.ParentID != "" {
 		fmt.Fprintf(&b, "  branched from: %s\n", info.ParentID)

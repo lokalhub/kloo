@@ -20,10 +20,10 @@ type SessionInfo struct {
 	Model      string
 	Provider   string
 	Runs       int
-	Messages   int // model-facing carried messages (one recap per run)
-	Transcript int // human-facing display blocks (user/assistant/tool)
-	TokensUsed int // cumulative tokens spent this launch (0 before any run)
-	HasTokens  bool
+	Messages   int  // model-facing carried messages (one recap per run)
+	Transcript int  // human-facing display blocks (user/assistant/tool)
+	TokensUsed int  // cumulative tokens spent for this session this launch (0 before any run)
+	HasTokens  bool // true once a run report was folded in (a measured 0 is not "not measured")
 	ParentID   string
 	Created    string
 	Updated    string

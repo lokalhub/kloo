@@ -62,8 +62,13 @@ type LoopRunner struct {
 	// It is reset whenever the runner switches sessions (adoptSession) and is
 	// not persisted: the session file records no token total (pre-existing
 	// sessions load without one), so /session reports what THIS launch measured
-	// for the current session and says so when 0.
+	// for the current session and says so when no run has reported yet.
 	tokensSpent int
+	// hasTokens records that at least one run report was folded into tokensSpent
+	// in this session. Without it a run that genuinely used 0 tokens (an instant
+	// error, a cached reply) is indistinguishable from "no run yet" and /session
+	// would say "none measured" after a real run.
+	hasTokens bool
 }
 
 // runMemo is the previous run in the form a resume needs: what was asked, what the
@@ -296,7 +301,7 @@ func (r *LoopRunner) SessionInfo() (SessionInfo, bool) {
 		Messages:   len(s.Messages),
 		Transcript: len(s.Transcript),
 		TokensUsed: r.tokensSpent,
-		HasTokens:  r.tokensSpent > 0,
+		HasTokens:  r.hasTokens,
 		ParentID:   s.ParentID,
 		Created:    formatSessionTime(s.Created),
 		Updated:    formatSessionTime(s.Updated),
@@ -331,6 +336,7 @@ func (r *LoopRunner) adoptSession(child *session.Session) {
 	r.session = append([]llm.Message{}, child.Messages...)
 	r.lastRun = nil
 	r.tokensSpent = 0
+	r.hasTokens = false
 	if r.loop != nil {
 		r.loop.SessionHistory = r.session
 	}
@@ -607,6 +613,7 @@ func (r *LoopRunner) Start(ctx context.Context, task string, runtime RuntimeConf
 	if rep != nil {
 		r.lastRun = &runMemo{task: task, log: disp, rep: rep}
 		r.tokensSpent += rep.TokensUsed
+		r.hasTokens = true
 		r.session = capSession(append(r.session, sessionRecap(task, rep)))
 		if r.sess != nil {
 			r.sess.Transcript = capDisplay(append(r.sess.Transcript, disp...))

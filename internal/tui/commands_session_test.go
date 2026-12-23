@@ -24,6 +24,10 @@ func TestSlashSessionShowsInfoAndStats(t *testing.T) {
 	s.Messages = make([]llm.Message, 2)
 	r := &forkRunner{renameRunner: renameRunner{id: s.ID}, sess: s}
 	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	// The session's saved model/provider is the active runtime here (as on a
+	// resumed session) — /session reads the active runtime first.
+	m.runtime.Model = "qwen2.5-coder"
+	m.runtime.Provider = "lokal"
 
 	m = typeAndEnter(m, "/session")
 	got := m.transcript[len(m.transcript)-1].(infoItem).text
@@ -36,7 +40,7 @@ func TestSlashSessionShowsInfoAndStats(t *testing.T) {
 		"runs: 2",
 		"messages: 2",
 		"transcript: 6",
-		"tokens: none measured this launch",
+		"tokens: none measured yet — no run has completed in this session",
 		"created: 2026-06-22 13:00",
 	} {
 		if !strings.Contains(got, want) {
@@ -211,10 +215,83 @@ func TestSessionTokensResetOnSessionSwitch(t *testing.T) {
 			m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
 			m = typeAndEnter(m, "/session")
 			got := m.transcript[len(m.transcript)-1].(infoItem).text
-			if !strings.Contains(got, "none measured this launch") || strings.Contains(got, "used this launch") {
-				t.Errorf("after /%s /session should say none measured this launch:\n%s", tc.name, got)
+			if !strings.Contains(got, "none measured yet") || strings.Contains(got, "used this session") {
+				t.Errorf("after /%s /session should say none measured yet:\n%s", tc.name, got)
 			}
 		})
+	}
+}
+
+// A run that reports 0 tokens is MEASURED zero, not "none measured": the
+// hasTokens flag is set when a report is folded in, independent of the value.
+func TestSessionMeasuredZeroTokensIsNotNone(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
+	root := t.TempDir()
+	ws, err := tools.NewWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := &agent.Loop{
+		Client:        zeroTokenClient{},
+		Adapter:       tools.NativeFCAdapter{},
+		Registry:      tools.NewRegistry(),
+		Root:          root,
+		ContextTokens: 8000,
+		System:        "you are kloo",
+		Budget:        agent.NewBudget(config.Config{MaxSteps: 5, MaxContextTokens: 8000}, nil),
+		Churn:         agent.NewChurnDetector(3),
+	}
+	store := session.NewStore(root)
+	now := time.Date(2026, 6, 22, 13, 0, 0, 0, time.UTC)
+	s := forkSampleSession()
+	s.Created, s.Updated = now, now
+	if err := store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	r := NewLoopRunner(loop, ws, 0).WithSession(store, s)
+	r.now = func() time.Time { return now }
+	r.setSend(func(tea.Msg) {})
+	r.Start(context.Background(), "say hi", RuntimeConfig{ContextTokens: 8000, NewClient: func(string, string, string) llm.LLMClient { return zeroTokenClient{} }}, ModeAuto, nil, nil)
+
+	info, ok := r.SessionInfo()
+	if !ok {
+		t.Fatal("SessionInfo should be ok after a run")
+	}
+	if !info.HasTokens {
+		t.Fatalf("a 0-token run should count as measured: %+v", info)
+	}
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	m = typeAndEnter(m, "/session")
+	got := m.transcript[len(m.transcript)-1].(infoItem).text
+	if strings.Contains(got, "none measured") {
+		t.Errorf("/session after a 0-token run must not say none measured:\n%s", got)
+	}
+	if !strings.Contains(got, "tokens: ") || !strings.Contains(got, "used this session") {
+		t.Errorf("/session after a 0-token run should show a measured figure:\n%s", got)
+	}
+}
+
+// /session shows the ACTIVE runtime model: after /model switches mid-session
+// (before the next run updates the session file's saved triple) the header
+// and /session agree on the new model, not the stale saved one.
+func TestSlashSessionShowsActiveModelAfterSwitch(t *testing.T) {
+	s := forkSampleSession()
+	s.Model = "old-model"
+	s.Provider = "lokal"
+	r := &forkRunner{renameRunner: renameRunner{id: s.ID}, sess: s}
+	cfg := Config{Model: "old-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}
+	m := sized(New(cfg), tw, th)
+	m.runtime.Model = "old-model"
+	m.runtime.Provider = "lokal"
+
+	m = typeAndEnter(m, "/model new-model")
+	m = typeAndEnter(m, "/session")
+	got := m.transcript[len(m.transcript)-1].(infoItem).text
+	if !strings.Contains(got, "model: new-model") {
+		t.Errorf("/session should show the switched model after /model:\n%s", got)
+	}
+	if strings.Contains(got, "old-model") {
+		t.Errorf("/session still shows the stale saved model after /model:\n%s", got)
 	}
 }
 
@@ -232,4 +309,24 @@ func TestSlashSessionInMenuAndEnterRuns(t *testing.T) {
 	if !strings.Contains(m.transcript[len(m.transcript)-1].(infoItem).text, "session: kloo-lokal") {
 		t.Errorf("Enter on /session in the menu did not run it")
 	}
+}
+
+// zeroTokenClient answers with a report whose usage is 0 — a run that completed
+// without consuming tokens (instant error, cached reply).
+type zeroTokenClient struct{}
+
+func (zeroTokenClient) Complete(context.Context, llm.ChatRequest) (llm.ChatResponse, error) {
+	return llm.ChatResponse{
+		Choices: []llm.Choice{{Message: llm.Message{Role: llm.RoleAssistant, Content: "done"}}},
+		Usage:   llm.Usage{TotalTokens: 0},
+	}, nil
+}
+
+func (z zeroTokenClient) Stream(ctx context.Context, req llm.ChatRequest, onDelta func(llm.Delta) error) (llm.ChatResponse, error) {
+	if onDelta != nil {
+		if err := onDelta(llm.Delta{Role: llm.RoleAssistant, Content: "done"}); err != nil {
+			return llm.ChatResponse{}, err
+		}
+	}
+	return z.Complete(ctx, req)
 }
