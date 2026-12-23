@@ -122,6 +122,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashProvider(arg), nil
 	case "/profile":
 		return m.slashProfile(arg), nil
+	case "/reload":
+		return m.slashReload(), nil
 	case "/verbose":
 		return m.slashVerbose(), nil
 	case "/context":
@@ -504,6 +506,73 @@ func (m Model) slashProfile(path string) Model {
 	}
 	m.status.provider = rc.Provider
 	return m.appendItem(infoItem{text: fmt.Sprintf("profile: loaded %s (%s)", path, summary)})
+}
+
+// ReloadContextResult is what the CLI's /reload closure hands back: freshly
+// discovered skills and prompt templates (plus their discovery warnings) and the
+// re-resolved runtime for the next run. The model adopts it wholesale — the old
+// lists are dropped, not merged, so a deleted skill or prompt disappears from the
+// slash menu and /skills exactly as it would after a restart.
+type ReloadContextResult struct {
+	Runtime    RuntimeConfig
+	Summary    string
+	Skills     []skills.Skill
+	SkillDiag  []skills.Diagnostic
+	Prompts    []prompts.Prompt
+	PromptDiag []prompts.Diagnostic
+}
+
+// slashReload re-discovers skills and prompt templates and re-resolves the
+// config/profile for subsequent runs, without restarting kloo — Pi parity for
+// /reload. It is the in-session counterpart of a fresh launch: the user drops a
+// SKILL.md or a prompt template (or edits the profile) while kloo is open, types
+// /reload, and the next run sees it. The system prompt's <available_skills> index
+// is refreshed on the runner too (the TUI's Runner seam), so a newly added skill
+// is advertised to the model, not just listed by /skills.
+//
+// A failed reload (a malformed profile, say) leaves everything as it was and
+// says why — a typo in profiles.json must never cost the user their skills or
+// their runtime. It is a no-op with a clear message when no reload seam was
+// wired (unit tests, or a launch path that could not discover skills).
+func (m Model) slashReload() Model {
+	if m.reloadContext == nil {
+		return m.appendItem(infoItem{text: "/reload is not available in this session"})
+	}
+	res, err := m.reloadContext()
+	if err != nil {
+		return m.appendItem(infoItem{text: "/reload: could not reload — " + oneLineErr(err) + "\n  keeping the current skills, prompts and config"})
+	}
+	m.skills, m.skillDiags = res.Skills, res.SkillDiag
+	m.prompts, m.promptDiags = res.Prompts, res.PromptDiag
+	m.runtime = res.Runtime
+	if res.Runtime.Model != "" {
+		m.modelName = res.Runtime.Model
+		m.status.model = res.Runtime.Model
+	}
+	m.status.provider = res.Runtime.Provider
+	// Refresh the loop's system prompt (the <available_skills> index lives in it)
+	// through the optional runner seam, so the next run advertises what /skills
+	// now lists. A runner without the seam (test fakes) simply skips this.
+	if rr, ok := m.runner.(reloadContextRunner); ok {
+		rr.ReloadContext(res.Skills, res.SkillDiag)
+	}
+	msg := fmt.Sprintf("reloaded: %d skill(s), %d prompt(s)", len(res.Skills), len(res.Prompts))
+	if res.Summary != "" {
+		msg += "\n  " + res.Summary
+	}
+	if n := len(res.SkillDiag) + len(res.PromptDiag); n > 0 {
+		msg += fmt.Sprintf("\n  %d discovery warning(s) — see /skills and /prompts", n)
+	}
+	return m.appendItem(infoItem{text: msg})
+}
+
+// reloadContextRunner is the optional seam a Runner implements to refresh the
+// loop's system prompt after /reload (the <available_skills> index is baked into
+// Loop.System at launch). Separate from the Runner interface so test fakes that
+// never exercise /reload do not grow a method they never use; a runner without
+// it degrades to the TUI-side lists only.
+type reloadContextRunner interface {
+	ReloadContext(skills []skills.Skill, diags []skills.Diagnostic)
 }
 
 // oneLineErr collapses an error message to a single bounded line for a TUI info

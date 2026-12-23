@@ -13,6 +13,7 @@ import (
 	"github.com/lokalhub/kloo/internal/edit"
 	"github.com/lokalhub/kloo/internal/llm"
 	"github.com/lokalhub/kloo/internal/session"
+	"github.com/lokalhub/kloo/internal/skills"
 	"github.com/lokalhub/kloo/internal/tools"
 )
 
@@ -48,6 +49,14 @@ type LoopRunner struct {
 	statusWriter func(RuntimeConfig, *agent.Report, time.Duration) error
 	beforeRun    func(context.Context, string, RuntimeConfig) string
 	afterRun     func(context.Context, string, RuntimeConfig, *agent.Report, time.Duration)
+	// rebuildSystem, when set, rebuilds the loop's base system prompt from the
+	// freshly discovered skills — the /reload command calls it so the
+	// <available_skills> index the model sees matches what /skills lists. nil ⇒
+	// the system prompt keeps its launch-time skills (the TUI lists still refresh).
+	rebuildSystem func([]skills.Skill, []skills.Diagnostic) string
+	// skillsLoaded, when set, records the count of advertised skills after a
+	// reload, so Report.SkillsLoaded keeps agreeing with the prompt.
+	skillsLoaded func([]skills.Skill) int
 }
 
 // runMemo is the previous run in the form a resume needs: what was asked, what the
@@ -130,6 +139,32 @@ func (r *LoopRunner) SessionLabel() string {
 		return ""
 	}
 	return r.sess.Label()
+}
+
+// WithSystemRebuilder attaches the /reload hook that rebuilds the loop's base
+// system prompt from freshly discovered skills (the <available_skills> index is
+// part of it), plus the counter that keeps Report.SkillsLoaded in step. Without
+// it /reload still refreshes the TUI's own skill and prompt lists, but the model
+// would keep advertising the launch-time skills.
+func (r *LoopRunner) WithSystemRebuilder(rebuild func([]skills.Skill, []skills.Diagnostic) string, count func([]skills.Skill) int) *LoopRunner {
+	r.rebuildSystem, r.skillsLoaded = rebuild, count
+	return r
+}
+
+// ReloadContext refreshes the loop's base system prompt after /reload: the
+// caller passes the skills and diagnostics it just discovered, and the rebuilder
+// (the CLI's loggedSkillsInstructions) produces the new system prompt. The new
+// base takes effect on the next run — Start rebuilds Loop.System from baseSystem
+// every turn — and nothing about the in-flight conversation is touched. A runner
+// without a rebuilder is a no-op (the TUI lists still refresh).
+func (r *LoopRunner) ReloadContext(loaded []skills.Skill, diags []skills.Diagnostic) {
+	if r == nil || r.loop == nil || r.rebuildSystem == nil {
+		return
+	}
+	r.baseSystem = r.rebuildSystem(loaded, diags)
+	if r.skillsLoaded != nil {
+		r.loop.SkillsLoaded = r.skillsLoaded(loaded)
+	}
 }
 
 // RequestCompact arms a Pi-style compaction (agent.Loop.ManualCompact) for the

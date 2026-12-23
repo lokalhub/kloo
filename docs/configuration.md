@@ -1118,6 +1118,7 @@ move, Enter or Tab to complete the highlighted command (a no-argument command li
 | `/models` | Lists live `/v1/models` rows from the current endpoint. Rows include context length when the endpoint reports it. A live fetch failure is shown in the transcript and does not crash the TUI. |
 | `/model` | Opens the model picker overlay above the input. It lists the live `/v1/models` rows. Type to filter, use Up/Down to move, Enter to select, and Esc to cancel. While the picker is open, keystrokes go to the picker instead of the normal task input. |
 | `/model <id>` | Switches directly to a raw model id on the same endpoint. Its context window is read from `/v1/models` when present; if the id is not in the live model list, kloo warns but still allows the switch. |
+| `/reload` | Re-discovers skills and prompt templates and re-resolves the config/profile (provider, endpoint, key, model tuning, context, temperature, tool-format) from the current files for subsequent runs — no restart. Refreshes the system prompt's `<available_skills>` index; a malformed profile leaves everything as it was and says why. |
 
 Examples:
 
@@ -1141,7 +1142,10 @@ messages.
 `/provider <name>` switches the endpoint+key within the **currently loaded** profile;
 `/profile <path>` reloads a **different** `profiles.json` and re-resolves the runtime
 for subsequent runs (preserving your launch flags, never writing to disk, keeping the
-current runtime if the file fails to load). See **[profiles.md](profiles.md)** for
+current runtime if the file fails to load). `/reload` re-reads the **current** profile
+plus the skill and prompt locations (same resolution as a fresh launch), so editing
+`profiles.json` or dropping a `SKILL.md` / prompt `.md` while kloo is open takes
+effect on the next run. See **[profiles.md](profiles.md)** for
 copy-paste provider/model entries.
 
 Live context lengths are used when available, otherwise the bundled per-model

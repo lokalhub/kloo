@@ -206,7 +206,9 @@ too — that flag only hides the skill from the model's index.
 
 ## Limits (v1)
 
-- Loaded **once at launch** — no `/reload`; restart kloo to pick up a new skill.
+- Loaded at launch; `/reload` in the TUI re-discovers skills (and prompt templates)
+  without restarting — a new or edited `SKILL.md` is picked up on the next run,
+  and the `<available_skills>` index is refreshed with it. See [tui.md](tui.md).
 - No per-skill trust prompt, no per-skill budget.
 - `allowed-tools` is parsed and ignored.
 - No Pi packages / npm / git distribution of skills.

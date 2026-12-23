@@ -11,6 +11,7 @@ import (
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/llm"
 	"github.com/lokalhub/kloo/internal/session"
+	"github.com/lokalhub/kloo/internal/skills"
 	"github.com/lokalhub/kloo/internal/tools"
 	"github.com/lokalhub/kloo/internal/tui"
 )
@@ -114,6 +115,10 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// /profile <path> (C6): re-resolve the runtime from a different profiles.json for
 	// subsequent runs, preserving the launch CLI flags (flags > env > profile).
 	reloadProfile := buildReloadProfile(baseFlags, getenv, clientFactory)
+	// /reload: re-discover skills and prompt templates and re-resolve the runtime
+	// from the CURRENT profile/env, so a running session picks up files added or
+	// edited since launch without a restart.
+	reloadContext := buildReloadContext(cwd, baseFlags, getenv, profilePath, clientFactory)
 
 	loop := &agent.Loop{
 		Client:   client,
@@ -143,9 +148,8 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		MapPosition:   cfg.MapPosition,
 		Tokens:        tokenCalibrator(cwd, cfg.Model),
 		Memory:        agent.NewWorkingMemory(), // working memory on by default (P00); maxContextTokens governs compaction
-		System: SystemPrompt() + scopeSystemPromptSuffix(ws) + agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(os.Stderr)) +
-			loggedSkillsInstructions(cwd, cfg, skillsList, skillDiags, writerLogf(os.Stderr)),
-		SkillsLoaded: skillsCount(skillsList),
+		System:        tuiSystemPrompt(cwd, ws, cfg, skillsList, skillDiags),
+		SkillsLoaded:  skillsCount(skillsList),
 		// Interactive only: answer chit-chat without launching a run. Empty disables
 		// the gate entirely (--no-chat-gate / "noChatGate"), as headless and
 		// subagents already do.
@@ -201,6 +205,12 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	}
 
 	runner := tui.NewLoopRunner(loop, ws, cfg.MaxTokens).WithSession(store, sess)
+	// /reload rebuilds the <available_skills> index in the loop's system prompt from
+	// the freshly discovered skills — the same loggedSkillsInstructions the launch
+	// path used, so a reloaded prompt is byte-identical to a restarted kloo's.
+	runner.WithSystemRebuilder(func(loaded []skills.Skill, diags []skills.Diagnostic) string {
+		return tuiSystemPrompt(cwd, ws, cfg, loaded, diags)
+	}, skillsCount)
 	runner.WithRunHooks(
 		func(ctx context.Context, task string, runtime tui.RuntimeConfig) string {
 			runCfg := tuiRuntimeConfig(cfg, runtime)
@@ -243,6 +253,7 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		ProfilePath:   profilePath,
 		Getenv:        getenv,
 		ReloadProfile: reloadProfile,
+		ReloadContext: reloadContext,
 		History:       sess.Transcript, // replay prior turns on resume (empty for a fresh session)
 		Skills:        skillsList,
 		SkillDiags:    skillDiags,
@@ -290,6 +301,63 @@ func buildReloadProfile(baseFlags config.Flags, getenv func(string) string, clie
 		summary := fmt.Sprintf("provider=%s model=%s endpoint=%s ctx=%d",
 			providerOrNone(newCfg.Provider), newCfg.Model, newCfg.Endpoint, newCfg.MaxContextTokens)
 		return rc, summary, nil
+	}
+}
+
+// tuiSystemPrompt assembles the loop's base system prompt for an interactive
+// session: the kloo prompt, the scope suffix, AGENTS.md instructions and the
+// <available_skills> index for the skills just discovered. Launch and /reload
+// both go through this one function so a reloaded prompt is byte-identical to a
+// restarted kloo's.
+func tuiSystemPrompt(cwd string, ws tools.Workspace, cfg config.Config, loaded []skills.Skill, diags []skills.Diagnostic) string {
+	return SystemPrompt() + scopeSystemPromptSuffix(ws) +
+		agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(os.Stderr)) +
+		loggedSkillsInstructions(cwd, cfg, loaded, diags, writerLogf(os.Stderr))
+}
+
+// buildReloadContext returns the /reload closure: it re-discovers skills and
+// prompt templates from the current filesystem state and re-resolves the runtime
+// (provider/endpoint/key/model tuning/context/temperature/tool-format) from the
+// CURRENT profile file + env + launch flags — the same resolution a fresh launch
+// would do, so editing profiles.json and typing /reload behaves like a restart.
+// The redacted summary never includes the API key.
+//
+// On a config resolution error the caller keeps the previous runtime, skills and
+// prompts intact — a malformed profile must not cost the user their session.
+func buildReloadContext(cwd string, baseFlags config.Flags, getenv func(string) string, profilePath string, clientFactory func(endpoint, model, apiKey string) llm.LLMClient) func() (tui.ReloadContextResult, error) {
+	return func() (tui.ReloadContextResult, error) {
+		newCfg, err := config.Resolve(baseFlags, getenv, profilePath)
+		if err != nil {
+			return tui.ReloadContextResult{}, err
+		}
+		if next, changed := llm.NormalizeBase(context.Background(), newCfg.Endpoint, newCfg.APIKey); changed {
+			newCfg.Endpoint = next
+		}
+		rc := tui.RuntimeConfig{
+			Provider:      newCfg.Provider,
+			Endpoint:      newCfg.Endpoint,
+			APIKey:        newCfg.APIKey,
+			Model:         newCfg.Model,
+			ContextTokens: newCfg.MaxContextTokens,
+			Temperature:   newCfg.Temperature,
+			ToolFormat:    newCfg.ToolFormat,
+			NoThink:       newCfg.NoThink,
+			NoThinkLocked: newCfg.NoThinkExplicit,
+			NewClient:     clientFactory,
+			UseNewClient:  true,
+		}
+		skillsList, skillDiags := loadSkills(cwd, newCfg)
+		promptsList, promptDiags := loadPrompts(cwd, newCfg)
+		summary := fmt.Sprintf("provider=%s model=%s endpoint=%s ctx=%d",
+			providerOrNone(newCfg.Provider), newCfg.Model, newCfg.Endpoint, newCfg.MaxContextTokens)
+		return tui.ReloadContextResult{
+			Runtime:    rc,
+			Summary:    summary,
+			Skills:     skillsList,
+			SkillDiag:  skillDiags,
+			Prompts:    promptsList,
+			PromptDiag: promptDiags,
+		}, nil
 	}
 }
 
