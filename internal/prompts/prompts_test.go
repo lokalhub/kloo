@@ -44,7 +44,7 @@ func TestLoadFromDefaults(t *testing.T) {
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", "notes.txt"), "ignore me")
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", ".hidden.md"), "ignore me")
 
-	got, diags := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true})
+	got, diags := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true, ProjectTrusted: true})
 	if len(diags) != 0 {
 		t.Fatalf("unexpected diagnostics: %v", diags)
 	}
@@ -76,7 +76,7 @@ func TestUserBeatsProjectOnCollision(t *testing.T) {
 	writeFile(t, filepath.Join(home, ".kloo", "prompts", "same.md"), "user body")
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", "same.md"), "project body")
 
-	got, diags := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true})
+	got, diags := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true, ProjectTrusted: true})
 	if len(got) != 1 {
 		t.Fatalf("got %d prompts, want 1: %+v", len(got), got)
 	}
@@ -118,7 +118,7 @@ func TestInvalidNameSkipped(t *testing.T) {
 	cwd := t.TempDir()
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", "Bad Name.md"), "nope")
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", "ok-name.md"), "ok")
-	got, diags := Load(Options{Cwd: cwd, Home: t.TempDir(), IncludeDefaults: true})
+	got, diags := Load(Options{Cwd: cwd, Home: t.TempDir(), IncludeDefaults: true, ProjectTrusted: true})
 	if len(got) != 1 || got[0].Name != "ok-name" {
 		t.Fatalf("got %+v, want only ok-name", got)
 	}
@@ -132,7 +132,7 @@ func TestFrontmatterOptionalAndQuoted(t *testing.T) {
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", "plain.md"), "no frontmatter here")
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", "quoted.md"),
 		"---\ndescription: \"A: quoted desc\"\nargument-hint: '[file]'\nmetadata:\n  x: 1\n---\nbody\n")
-	got, _ := Load(Options{Cwd: cwd, Home: t.TempDir(), IncludeDefaults: true})
+	got, _ := Load(Options{Cwd: cwd, Home: t.TempDir(), IncludeDefaults: true, ProjectTrusted: true})
 	m := map[string]Prompt{}
 	for _, p := range got {
 		m[p.Name] = p
@@ -181,7 +181,7 @@ func TestExpandTemplate(t *testing.T) {
 	cwd := t.TempDir()
 	home := t.TempDir()
 	writeFile(t, filepath.Join(cwd, ".kloo", "prompts", "review.md"), reviewTemplate)
-	got, _ := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true})
+	got, _ := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true, ProjectTrusted: true})
 	p, ok := Lookup("review", got)
 	if !ok {
 		t.Fatal("review not found")

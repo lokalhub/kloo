@@ -18,7 +18,7 @@ func TestDoctorReportsSkills(t *testing.T) {
 	writeSkill(t, dir+"/.kloo/skills", "pdf-tools", testSkillBody)
 	writeSkill(t, dir+"/.kloo/skills", "secret", "---\nname: secret\ndescription: hidden\ndisable-model-invocation: true\n---\nbody\n")
 
-	cfg := config.Config{Model: "m", Endpoint: "http://x/v1"}
+	cfg := config.Config{Model: "m", Endpoint: "http://x/v1", TrustProject: true}
 	diag := buildResolvedConfigDiagnostic(cfg, "", "", lintOpts{Disabled: true})
 	if len(diag.Skills.Loaded) != 2 {
 		t.Fatalf("doctor skills loaded = %d, want 2 (%+v)", len(diag.Skills.Loaded), diag.Skills)

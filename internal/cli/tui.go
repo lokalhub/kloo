@@ -13,6 +13,7 @@ import (
 	"github.com/lokalhub/kloo/internal/session"
 	"github.com/lokalhub/kloo/internal/skills"
 	"github.com/lokalhub/kloo/internal/tools"
+	"github.com/lokalhub/kloo/internal/trust"
 	"github.com/lokalhub/kloo/internal/tui"
 )
 
@@ -86,6 +87,10 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// discovered at launch, expanded client-side, never sent to the model until
 	// the user invokes one.
 	promptsList, promptDiags := loadPrompts(cwd, cfg)
+	// Project trust: a project with skills/prompts that has not been trusted has
+	// them withheld, and the user is asked once in the TUI. --trust (or a saved
+	// ~/.kloo/settings.json entry) answers the question up front.
+	trustState := tuiTrustState(cwd, cfg)
 	reg, mcpMgr, closeMCP := wireMCP(ctx, cfg, ws, writerLogf(os.Stderr))
 	defer closeMCP()
 
@@ -259,7 +264,21 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		SkillDiags:    skillDiags,
 		Prompts:       promptsList,
 		PromptDiags:   promptDiags,
-		SessionName:   sess.Label(),
+		Trust:         trustState,
+		// The trust question is about the directory kloo was launched in: the
+		// same cwd the CLI resolved skills/prompts from. The responder saves the
+		// answer to ~/.kloo/settings.json (trustProject) and returns the key.
+		TrustProjectDir: cwd,
+		// y saves the trust; n is a no-op on disk — declining "leaves it untrusted
+		// for the session" (trust.go), it must not rewrite the shared settings
+		// file or strip an existing saved trust.
+		TrustProject: func(ok bool) (string, error) {
+			if ok {
+				return trustProject(cwd)
+			}
+			return trust.Normalize(cwd), nil
+		},
+		SessionName: sess.Label(),
 	})
 	// Sessions are fresh by default, so on exit print the label (only once
 	// something was saved) so the user can pick this conversation back up with
@@ -269,6 +288,22 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		fmt.Fprintf(os.Stderr, "\nsession %s saved · resume it with:  kloo --resume %s\n", sess.ID, sess.Label())
 	}
 	return runErr
+}
+
+// tuiTrustState decides what the TUI shows and does about project trust at
+// launch. tui.TrustStateUntrusted when the project has skills/prompts but is not
+// trusted (the TUI shows the prompt; the user's y saves the trust, n keeps it
+// untrusted); tui.TrustStateTrusted when it is trusted AND has project
+// resources (a trusted project with none has nothing to announce); "" when
+// there is nothing to ask or announce.
+func tuiTrustState(cwd string, cfg config.Config) string {
+	if !projectHasResources(cwd) {
+		return ""
+	}
+	if projectTrusted(cwd, cfg) {
+		return tui.TrustStateTrusted
+	}
+	return tui.TrustStateUntrusted
 }
 
 // buildReloadProfile returns the /profile <path> reload closure (C6): it re-resolves
@@ -346,6 +381,9 @@ func buildReloadContext(cwd string, baseFlags config.Flags, getenv func(string) 
 			NewClient:     clientFactory,
 			UseNewClient:  true,
 		}
+		// Trust can have changed since launch (the TUI prompt saved it, or the
+		// user ran `kloo trust` in another terminal), so re-read the settings on
+		// /reload: a newly trusted project's skills appear without a restart.
 		skillsList, skillDiags := loadSkills(cwd, newCfg)
 		promptsList, promptDiags := loadPrompts(cwd, newCfg)
 		summary := fmt.Sprintf("provider=%s model=%s endpoint=%s ctx=%d",
@@ -357,6 +395,11 @@ func buildReloadContext(cwd string, baseFlags config.Flags, getenv func(string) 
 			SkillDiag:  skillDiags,
 			Prompts:    promptsList,
 			PromptDiag: promptDiags,
+			// The trust decision may have changed since launch (the TUI prompt
+			// saved it, or the user ran `kloo trust` elsewhere): hand /reload the
+			// fresh state so it can report what the reload actually did and
+			// re-ask when the project is still untrusted.
+			Trust: tuiTrustState(cwd, newCfg),
 		}, nil
 	}
 }

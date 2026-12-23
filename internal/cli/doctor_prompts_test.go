@@ -26,7 +26,7 @@ func TestDoctorReportsPrompts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := config.Config{Model: "m", Endpoint: "http://x/v1"}
+	cfg := config.Config{Model: "m", Endpoint: "http://x/v1", TrustProject: true}
 	diag := buildResolvedConfigDiagnostic(cfg, "", "", lintOpts{Disabled: true})
 	if len(diag.Prompts.Loaded) != 1 {
 		t.Fatalf("doctor prompts loaded = %d, want 1 (%+v)", len(diag.Prompts.Loaded), diag.Prompts)

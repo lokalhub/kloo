@@ -13,5 +13,6 @@ func loadPrompts(cwd string, cfg config.Config) ([]prompts.Prompt, []prompts.Dia
 		Cwd:             cwd,
 		PromptPaths:     cfg.Prompts,
 		IncludeDefaults: true,
+		ProjectTrusted:  projectTrusted(cwd, cfg),
 	})
 }

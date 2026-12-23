@@ -62,8 +62,15 @@ At launch kloo scans, in this order:
 | Location | Source label |
 |---|---|
 | `~/.kloo/prompts/*.md` | `user` |
-| `<cwd>/.kloo/prompts/*.md` | `project` |
+| `<cwd>/.kloo/prompts/*.md` | `project` (only when the project is trusted) |
 | each path in `--prompts` / `KLOO_PROMPTS` / the profile `prompts` key | `path` |
+
+- **Project templates are gated by [project trust](skills.md#project-trust).** A
+  template in `<cwd>/.kloo/prompts` becomes a slash command whose body is
+  submitted to the model, so it is not discovered until you trust the project
+  (`--trust`, `KLOO_TRUST_PROJECT=1`, `kloo trust`, the TUI's `trust this
+  project?` prompt, or a saved entry in `~/.kloo/settings.json`). User templates
+  and explicit `--prompts` paths are always loaded.
 
 - Discovery is **flat**: only `*.md` files directly in each directory are read
   (no recursion into subdirectories). Dotfiles and non-`.md` files are ignored.
