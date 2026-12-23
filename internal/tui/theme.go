@@ -101,8 +101,15 @@ var expandHint = muted
 // strip to plain text — so goldens are deterministic and markers are simply
 // removed — while a real terminal gets the hierarchy.
 var (
-	mdHeading = accent.Bold(true)                            // # headers
-	mdBold    = lipgloss.NewStyle().Bold(true)               // **bold**
-	mdCode    = lipgloss.NewStyle().Foreground(successColor) // `inline code`
-	mdBullet  = accent                                       // • bullet glyph
+	mdHeading     = accent.Bold(true)                            // # headers
+	mdBold        = lipgloss.NewStyle().Bold(true)               // **bold**
+	mdItalic      = lipgloss.NewStyle().Italic(true)             // *italic*
+	mdCode        = lipgloss.NewStyle().Foreground(successColor) // `inline code`
+	mdCodeBlock   = lipgloss.NewStyle().Foreground(successColor) // fenced code body
+	mdFence       = muted                                        // ``` language label
+	mdBullet      = accent                                       // • bullet glyph
+	mdQuote       = muted                                        // > blockquote bar
+	mdRule        = muted                                        // --- horizontal rule
+	mdTable       = lipgloss.NewStyle().Foreground(successColor) // | table cells |
+	mdTableHeader = lipgloss.NewStyle().Bold(true)               // header row of a pipe table
 )

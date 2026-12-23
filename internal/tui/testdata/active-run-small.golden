@@ -15,7 +15,7 @@
 │ ⌘ run_command  go test ./internal/tools    exit 1 ✗                        │
 │   FAIL                                                                     │
 └────────────────────────────────────────────────────────────────────────────┘
-Latest: add per-file scope enforcement without weakening the workspace jail
+▸ add per-file scope enforcement without weakening the workspace jail
 ⠋ Cooking…  Scope checks are wired before … · 12s · 14.4k tok · esc to interrupt
 
 ┌──────────────────────────────────────────────────────────────────────────────┐
