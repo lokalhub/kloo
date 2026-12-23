@@ -254,7 +254,8 @@ The **full reference** — every flag, env var, the effort table, and the
 The TUI shows a live header (version · model · effort · running token total ·
 step · mode), an animated thinking line, and a transcript of colour-coded tool cards,
 diffs, command output, and assistant prose. Slash commands (type `/` for a
-filterable menu): `/add`, `/model`, `/models`, `/mode`; `Esc`/`Ctrl-C` interrupts;
+filterable menu): `/add`, `/model`, `/models`, `/mode`, `/skills`, `/prompts`, `/help`;
+`Esc`/`Ctrl-C` interrupts;
 `Ctrl-O` expands truncated command output. **Scroll** the transcript with the
 mouse wheel or `PgUp`/`PgDn` — it sticks to the newest output unless you scroll
 up. **Paste an image:** `Ctrl-V` attaches the clipboard's image to your next message
@@ -265,6 +266,10 @@ works over SSH); or **`Shift`+drag** for native terminal selection (the mouse-wh
 scroll captures plain drag, so hold `Shift`). When a run stops on an error, the
 report shows a plain-language reason (e.g. "Couldn't reach the model endpoint…"),
 not a bare `ERROR`.
+
+**Prompt templates:** drop a `.md` file in `~/.kloo/prompts/` or
+`<cwd>/.kloo/prompts/` and it becomes a `/<name>` slash command that expands
+`$1`/`$@`/`$ARGUMENTS` into your message — see **[docs/prompts.md](docs/prompts.md)**.
 
 See **[docs/tui.md](docs/tui.md)** for the full TUI experience — the live token
 counter, the semantic colour theme and `NO_COLOR` degrade, and the transcript

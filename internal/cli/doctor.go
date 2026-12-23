@@ -123,6 +123,7 @@ type resolvedConfigDiagnostic struct {
 	MemoryGuard            memoryGuardDiagnostic `json:"memory_guard"`
 	AllowedImportDirsCount int                   `json:"allowed_import_dirs_count"`
 	Skills                 skillsDiagnostic      `json:"skills"`
+	Prompts                promptsDiagnostic     `json:"prompts"`
 	PiCompact              piCompactDiagnostic   `json:"pi_compact"`
 	AllowedEnvNames        []string              `json:"allowed_env_names"`
 	PatchOnly              bool                  `json:"patch_only"`
@@ -146,6 +147,22 @@ type piCompactDiagnostic struct {
 	Enabled          bool `json:"enabled"`
 	ReserveTokens    int  `json:"reserve_tokens"`
 	KeepRecentTokens int  `json:"keep_recent_tokens"`
+}
+
+// promptsDiagnostic reports the prompt templates discovered from the cwd: each
+// is a /<name> slash command in the TUI, expanded client-side. Doctor shows the
+// same set the TUI's slash menu gets, plus any discovery warnings.
+type promptsDiagnostic struct {
+	Loaded   []promptDiagnostic `json:"loaded"`
+	Warnings []string           `json:"warnings,omitempty"`
+}
+
+type promptDiagnostic struct {
+	Name         string `json:"name"`
+	Source       string `json:"source"`
+	Path         string `json:"path"`
+	Description  string `json:"description,omitempty"`
+	ArgumentHint string `json:"argument_hint,omitempty"`
 }
 
 type skillDiagnostic struct {
@@ -402,6 +419,7 @@ func buildResolvedConfigDiagnostic(cfg config.Config, profilePath, verifyOverrid
 		},
 		AllowedImportDirsCount: len(cfg.AllowedImportDirs),
 		Skills:                 buildSkillsDiagnostic(cwd, cfg),
+		Prompts:                buildPromptsDiagnostic(cwd, cfg),
 		PiCompact: piCompactDiagnostic{
 			Enabled:          agent.PiCompactionEnabled(),
 			ReserveTokens:    agent.PiCompactionReserveTokens(),
@@ -567,6 +585,7 @@ func writeDoctorHuman(out io.Writer, diag resolvedConfigDiagnostic) {
 	}
 	fmt.Fprintf(out, "allowed_import_dirs: %d\n", diag.AllowedImportDirsCount)
 	writeSkillsDiagnostic(out, diag.Skills)
+	writePromptsDiagnostic(out, diag.Prompts)
 	fmt.Fprintf(out, "allowed_env: %d names=%q\n", len(diag.AllowedEnvNames), diag.AllowedEnvNames)
 	fmt.Fprintf(out, "patch_only: %t\n", diag.PatchOnly)
 	fmt.Fprintf(out, "scope: active=%t allow=%v deny=%v read_only=%v\n",
@@ -604,6 +623,45 @@ func writeSkillsDiagnostic(out io.Writer, d skillsDiagnostic) {
 			hidden = " [disable-model-invocation]"
 		}
 		fmt.Fprintf(out, "  - %s (%s) %s%s\n", s.Name, s.Source, s.Path, hidden)
+	}
+	for _, w := range d.Warnings {
+		fmt.Fprintf(out, "  warning: %s\n", w)
+	}
+}
+
+// buildPromptsDiagnostic runs the same prompt-template loader the TUI does and
+// flattens the result for JSON/human output.
+func buildPromptsDiagnostic(cwd string, cfg config.Config) promptsDiagnostic {
+	loaded, diags := loadPrompts(cwd, cfg)
+	d := promptsDiagnostic{}
+	for _, p := range loaded {
+		d.Loaded = append(d.Loaded, promptDiagnostic{
+			Name:         p.Name,
+			Source:       p.Source,
+			Path:         p.FilePath,
+			Description:  p.Description,
+			ArgumentHint: p.ArgumentHint,
+		})
+	}
+	for _, w := range diags {
+		d.Warnings = append(d.Warnings, w.Kind+": "+w.Path+": "+w.Message)
+	}
+	return d
+}
+
+// writePromptsDiagnostic prints the loaded prompt templates and their warnings.
+func writePromptsDiagnostic(out io.Writer, d promptsDiagnostic) {
+	fmt.Fprintf(out, "prompts: %d loaded\n", len(d.Loaded))
+	for _, p := range d.Loaded {
+		hint := ""
+		if p.ArgumentHint != "" {
+			hint = " " + p.ArgumentHint
+		}
+		desc := ""
+		if p.Description != "" {
+			desc = " — " + p.Description
+		}
+		fmt.Fprintf(out, "  - /%s (%s) %s%s%s\n", p.Name, p.Source, p.Path, hint, desc)
 	}
 	for _, w := range d.Warnings {
 		fmt.Fprintf(out, "  warning: %s\n", w)

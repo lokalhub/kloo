@@ -19,6 +19,7 @@ import (
 
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/llm"
+	"github.com/lokalhub/kloo/internal/prompts"
 	"github.com/lokalhub/kloo/internal/session"
 	"github.com/lokalhub/kloo/internal/skills"
 )
@@ -157,6 +158,13 @@ type Model struct {
 	skills []skills.Skill
 	// skillDiags are the non-fatal discovery warnings/collisions /skills shows.
 	skillDiags []skills.Diagnostic
+
+	// prompts are the prompt templates discovered at launch: each is a /<name>
+	// slash command that expands its body into the submitted task text. Loaded
+	// once by the CLI; empty in unit tests that don't exercise prompts.
+	prompts []prompts.Prompt
+	// promptDiags are the non-fatal discovery warnings/collisions /prompts shows.
+	promptDiags []prompts.Diagnostic
 }
 
 // Config seeds the model's initial display state.
@@ -196,6 +204,10 @@ type Config struct {
 	// /skill:<name>. The CLI loads them once at launch; empty ⇒ commands say so.
 	Skills     []skills.Skill
 	SkillDiags []skills.Diagnostic
+	// Prompts / PromptDiags are the discovered prompt templates (and warnings)
+	// for the /<name> slash commands and the slash menu. Empty ⇒ no templates.
+	Prompts     []prompts.Prompt
+	PromptDiags []prompts.Diagnostic
 }
 
 // New constructs the root model in its idle state.
@@ -257,6 +269,8 @@ func New(cfg Config) Model {
 		runtime:     runtime,
 		skills:      cfg.Skills,
 		skillDiags:  cfg.SkillDiags,
+		prompts:     cfg.Prompts,
+		promptDiags: cfg.PromptDiags,
 	}
 	m.source = cfg.Source
 	if m.source == nil {

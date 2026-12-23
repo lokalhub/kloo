@@ -179,6 +179,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 		flagAllowedDirs      []string
 		flagAllowEnv         []string
 		flagSkills           []string
+		flagPrompts          []string
 		flagJSON             bool
 		flagJSONOnly         bool
 		flagStatusFile       string
@@ -350,6 +351,9 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			}
 			if fs.Changed("skills") {
 				flags.Skills = flagSkills
+			}
+			if fs.Changed("prompts") {
+				flags.Prompts = flagPrompts
 			}
 			if fs.Changed("json") {
 				flags.JSONSummary = &flagJSON
@@ -538,6 +542,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.StringSliceVar(&flagAllowedDirs, "allowed-dirs", nil, "dirs OUTSIDE the workspace that AGENTS.md @import may read from (repeatable/comma-separated; read-only, load-time only)")
 	f.StringSliceVar(&flagAllowEnv, "allow-env", nil, "env var NAMES to forward from kloo's env into run_command (repeatable/comma-separated) — the trusted-secret passthrough for a deploy/CI step; default exposes only PATH/HOME/…")
 	f.StringSliceVar(&flagSkills, "skills", nil, "extra skill paths (SKILL.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/skills, <cwd>/.kloo/skills and .agents/skills")
+	f.StringSliceVar(&flagPrompts, "prompts", nil, "extra prompt-template paths (.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/prompts and <cwd>/.kloo/prompts")
 	f.BoolVar(&flagJSON, "json", false, "emit a compact machine-readable JSON result line at the end (model/reason/steps/tokens/tokens-per-sec/verify/error) for benchmarking")
 	f.BoolVar(&flagJSONOnly, "json-only", false, "require the final assistant answer to be valid JSON only")
 	f.StringVar(&flagStatusFile, "status-file", "", "write the run summary JSON to this path after a visible TUI run completes")
@@ -670,6 +675,9 @@ func buildConfigFlagsFromCommand(cmd *cobra.Command, values configFlagValues) (c
 	if fs.Changed("skills") {
 		flags.Skills = values.Skills
 	}
+	if fs.Changed("prompts") {
+		flags.Prompts = values.Prompts
+	}
 	if fs.Changed("json") {
 		flags.JSONSummary = &values.JSON
 	}
@@ -785,6 +793,7 @@ type configFlagValues struct {
 	AllowedDirs          []string
 	AllowEnv             []string
 	Skills               []string
+	Prompts              []string
 	JSON                 bool
 	JSONOnly             bool
 	StatusFile           string
@@ -840,6 +849,7 @@ func addConfigFlags(f *pflag.FlagSet, v *configFlagValues) {
 	f.StringSliceVar(&v.AllowedDirs, "allowed-dirs", nil, "dirs OUTSIDE the workspace that AGENTS.md @import may read from (repeatable/comma-separated; read-only, load-time only)")
 	f.StringSliceVar(&v.AllowEnv, "allow-env", nil, "env var NAMES to forward from kloo's env into run_command (repeatable/comma-separated) — the trusted-secret passthrough for a deploy/CI step; default exposes only PATH/HOME/…")
 	f.StringSliceVar(&v.Skills, "skills", nil, "extra skill paths (SKILL.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/skills, <cwd>/.kloo/skills and .agents/skills")
+	f.StringSliceVar(&v.Prompts, "prompts", nil, "extra prompt-template paths (.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/prompts and <cwd>/.kloo/prompts")
 	f.BoolVar(&v.JSON, "json", false, "emit JSON output")
 	f.BoolVar(&v.JSONOnly, "json-only", false, "require the final assistant answer to be valid JSON only")
 	f.StringVar(&v.StatusFile, "status-file", "", "write the run summary JSON to this path after a visible TUI run completes")
