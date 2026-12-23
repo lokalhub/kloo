@@ -66,6 +66,26 @@ func skillsSection(loaded []skills.Skill, diags []skills.Diagnostic, logf func(s
 	return "\n\n" + strings.TrimSpace(block) + "\n"
 }
 
+// skillReadDirs returns the directories of loaded skills that live OUTSIDE the
+// workspace jail — a user skill in ~/.kloo/skills or a --skills path — so the
+// workspace can allow READ-ONLY resolution into them. The <available_skills>
+// index advertises each skill's absolute location and tells the model to load
+// it with read_file; without this the jail rejected that read with
+// "path escapes workspace root" and the model fell back to `cat` via the shell.
+//
+// Only each skill's own directory (BaseDir, and a standalone skill file's
+// directory) is returned; the workspace drops entries already inside the jail.
+// Write/edit tools never consult this list.
+func skillReadDirs(loaded []skills.Skill) []string {
+	dirs := make([]string, 0, len(loaded))
+	for _, s := range loaded {
+		if s.BaseDir != "" {
+			dirs = append(dirs, s.BaseDir)
+		}
+	}
+	return dirs
+}
+
 // skillsCount is the SkillsLoaded counter for agent.Report: how many skills were
 // advertised in the system prompt (hidden ones excluded).
 func skillsCount(skills []skills.Skill) int {

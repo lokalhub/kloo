@@ -50,7 +50,7 @@ type DirEntry struct {
 // through the workspace jail. A missing file yields a clear error matching
 // os.ErrNotExist that names the path — never a panic or a silent empty string.
 func ReadFile(ws Workspace, relPath string) (string, error) {
-	abs, err := ws.Resolve(relPath)
+	abs, err := ws.ResolveRead(relPath)
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +68,7 @@ func ReadFile(ws Workspace, relPath string) (string, error) {
 // relPath, resolved through the jail. It filters nothing — dotfiles and
 // .gitignore still appear. A missing or non-directory path yields a clear error.
 func ListDir(ws Workspace, relPath string) ([]DirEntry, error) {
-	abs, err := ws.Resolve(relPath)
+	abs, err := ws.ResolveRead(relPath)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func ListDir(ws Workspace, relPath string) ([]DirEntry, error) {
 // (the empty-SEARCH new-file form), which refuses to clobber. The model's
 // preferred in-place edit channel is edit_file (SEARCH/REPLACE), not write_file.
 func WriteFile(ws Workspace, relPath, content string) error {
-	abs, err := ws.Resolve(relPath)
+	abs, err := ws.ResolveWrite(relPath)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func WriteFile(ws Workspace, relPath, content string) error {
 // a malformed block → edit.ErrMalformedBlock (nothing written); a SEARCH that is
 // absent → edit.ErrSearchNotFound (file byte-unchanged, no fuzzy fallback).
 func EditFile(ws Workspace, relPath, blockText string) error {
-	abs, err := ws.Resolve(relPath)
+	abs, err := ws.ResolveWrite(relPath)
 	if err != nil {
 		return err
 	}

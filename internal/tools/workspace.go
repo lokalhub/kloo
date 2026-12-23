@@ -33,6 +33,12 @@ type Workspace struct {
 	root      string
 	scope     *ScopePolicy
 	patchOnly bool
+	// readAllow are canonical absolute directories outside root that READ-ONLY
+	// tools may resolve into. They exist for discovered skill bodies (a skill
+	// may live in ~/.kloo/skills or a --skills path outside the workspace) that
+	// the system prompt advertises by absolute location. Writes/edits never
+	// consult it: ResolveWrite (and the write tools' own Resolve) stay jailed.
+	readAllow []string
 }
 
 // NewWorkspace canonicalises root (absolute + symlink-resolved) once and returns
@@ -60,6 +66,45 @@ func (w Workspace) Root() string { return w.root }
 func (w Workspace) WithScope(policy *ScopePolicy) Workspace {
 	w.scope = policy
 	return w
+}
+
+// WithReadAllow returns a copy of the workspace whose READ-ONLY resolution also
+// permits the given absolute directories (typically each loaded skill's BaseDir,
+// plus a standalone skill file's directory). A relative or empty entry is
+// ignored; each existing path is symlink-resolved so containment checks compare
+// like with like. It never widens writes: WriteFile/EditFile/ResolveWrite still
+// require the path to be inside the jail.
+func (w Workspace) WithReadAllow(dirs ...string) Workspace {
+	for _, d := range dirs {
+		d = strings.TrimSpace(d)
+		if d == "" || !filepath.IsAbs(d) {
+			continue
+		}
+		canon, err := filepath.EvalSymlinks(filepath.Clean(d))
+		if err != nil {
+			continue // missing path: nothing to allow
+		}
+		if canon == w.root || w.contains(canon) {
+			continue // already inside the jail
+		}
+		dup := false
+		for _, a := range w.readAllow {
+			if a == canon {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			w.readAllow = append(w.readAllow, canon)
+		}
+	}
+	return w
+}
+
+// ReadAllow returns the extra read-only roots attached to this workspace (for
+// diagnostics and tests).
+func (w Workspace) ReadAllow() []string {
+	return append([]string(nil), w.readAllow...)
 }
 
 // WithPatchOnly returns a copy of the workspace with patch-only mode set (A4).
@@ -120,6 +165,28 @@ func (w Workspace) checkWrite(abs, tool string) *ScopeError {
 // TOCTOU — a symlink swapped between Resolve and the subsequent open could defeat
 // it; v1 accepts this (single local user, no concurrent adversary).
 func (w Workspace) Resolve(relPath string) (string, error) {
+	return w.resolve(relPath, false)
+}
+
+// ResolveRead is Resolve for READ-ONLY tools: in addition to the jail it accepts
+// a path inside any directory attached with WithReadAllow (a discovered skill's
+// directory, so the model can read the SKILL.md location the prompt advertises
+// and its supporting files). Symlink containment is enforced against the same
+// allowed set: a symlink inside an allowed skill directory that points out of
+// the allowed set is rejected, exactly as a symlink escape from the jail is.
+//
+// Write paths must keep using Resolve (or ResolveWrite), never this.
+func (w Workspace) ResolveRead(relPath string) (string, error) {
+	return w.resolve(relPath, true)
+}
+
+// ResolveWrite is Resolve spelled for write/edit call sites, so a reader can see
+// the write path never consults the read allowlist.
+func (w Workspace) ResolveWrite(relPath string) (string, error) {
+	return w.resolve(relPath, false)
+}
+
+func (w Workspace) resolve(relPath string, allowRead bool) (string, error) {
 	joined := relPath
 	if !filepath.IsAbs(joined) {
 		joined = filepath.Join(w.root, relPath)
@@ -127,7 +194,9 @@ func (w Workspace) Resolve(relPath string) (string, error) {
 	clean := filepath.Clean(joined)
 
 	if !w.contains(clean) {
-		return "", fmt.Errorf("tools: %q: %w", relPath, ErrPathEscape)
+		if !allowRead || !w.containsRead(clean) {
+			return "", fmt.Errorf("tools: %q: %w", relPath, ErrPathEscape)
+		}
 	}
 
 	evaled, err := evalExistingAncestor(clean)
@@ -135,7 +204,9 @@ func (w Workspace) Resolve(relPath string) (string, error) {
 		return "", fmt.Errorf("tools: resolve %q: %w", relPath, err)
 	}
 	if !w.contains(evaled) {
-		return "", fmt.Errorf("tools: %q (via symlink): %w", relPath, ErrPathEscape)
+		if !allowRead || !w.containsRead(evaled) {
+			return "", fmt.Errorf("tools: %q (via symlink): %w", relPath, ErrPathEscape)
+		}
 	}
 
 	return clean, nil
@@ -147,6 +218,17 @@ func (w Workspace) contains(p string) bool {
 		return true
 	}
 	return strings.HasPrefix(p, w.root+string(os.PathSeparator))
+}
+
+// containsRead reports whether p is inside one of the read-only allowlisted
+// directories (or is one of them).
+func (w Workspace) containsRead(p string) bool {
+	for _, d := range w.readAllow {
+		if p == d || strings.HasPrefix(p, d+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
 }
 
 // evalExistingAncestor resolves symlinks on the longest existing prefix of p and
