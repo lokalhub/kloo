@@ -276,7 +276,9 @@ func TestLatestAnchorIsTheUserRequest(t *testing.T) {
 }
 
 // TestLatestAnchorIsNotTheThinkingLine: the agent's last thinking/prose stays
-// visible as progress detail (the thinking line), just not as the "Latest:" anchor.
+// visible as progress detail on the THINKING LINE itself (not the transcript, not
+// the "Latest:" anchor). The thinking line must carry the prose — checking the
+// whole View would pass on the transcript copy alone.
 func TestLatestAnchorIsNotTheThinkingLine(t *testing.T) {
 	m := sized(New(Config{Model: "test-model", Effort: "medium", MaxSteps: 500, MaxTokens: 200000, Runner: noopRunner{}}), tw, 44)
 	m = apply(m,
@@ -285,11 +287,32 @@ func TestLatestAnchorIsNotTheThinkingLine(t *testing.T) {
 		streamDeltaMsg{Content: "I'll start by reading the CLI entrypoint."},
 		streamDoneMsg{},
 	)
-	v := m.View()
-	if !contains(v, "Latest: add a --dry-run flag") {
-		t.Errorf("anchor should be the user's request:\n%s", v)
+	m.verb = "Cooking"
+	m.runStart = time.Now().Add(-12 * time.Second)
+
+	// The anchor is the user's request.
+	if got := m.latestAnchor(); got != "add a --dry-run flag" {
+		t.Errorf("anchor = %q, want the user's request", got)
 	}
-	if !contains(v, "I'll start by reading the CLI entrypoint.") {
-		t.Errorf("assistant prose should remain visible as progress detail:\n%s", v)
+	rr := m.renderRunningRegions()
+	if !contains(rr, "Latest: add a --dry-run flag") {
+		t.Errorf("running regions missing user anchor:\n%s", rr)
+	}
+	if contains(rr, "I'll start by reading") {
+		t.Errorf("assistant prose must not be the Latest anchor:\n%s", rr)
+	}
+
+	// The prose is on the thinking line (the line renderThinking produces).
+	line := m.renderThinking()
+	if !contains(line, "I'll start by reading the CLI entrypoint.") {
+		t.Errorf("thinking line should carry the agent's latest prose as progress detail: %q", line)
+	}
+	for _, want := range []string{"12s", "1.2k tok", "esc to interrupt"} {
+		if !contains(line, want) {
+			t.Errorf("thinking line lost metadata %q when carrying prose: %q", want, line)
+		}
+	}
+	if contains(line, "Latest:") {
+		t.Errorf("thinking line must not repeat the Latest anchor: %q", line)
 	}
 }
