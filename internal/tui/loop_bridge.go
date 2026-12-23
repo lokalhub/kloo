@@ -164,6 +164,101 @@ func (r *LoopRunner) ExportSession(path string, format session.ExportFormat) (st
 	return session.WriteExport(path, r.sess, format)
 }
 
+// CloneSession duplicates the current session into a new independent session
+// (new id, parent recorded, the full transcript and carry) and switches the
+// runner to it, so the next run persists to the clone and the parent file is
+// never touched again. It is the /clone command: an experiment on a copy of the
+// conversation without risking the original.
+//
+// The child is saved immediately (so it is listed and --resume-able even
+// before the next run) when a store is attached; without a store it is
+// in-memory only. Returns the new session's label.
+func (r *LoopRunner) CloneSession() (string, error) {
+	if r == nil || r.sess == nil {
+		return "", fmt.Errorf("no session attached — nothing to clone")
+	}
+	now := r.now()
+	id := session.NewID(now)
+	if r.store != nil {
+		id = r.store.FreshID(now)
+	}
+	child := session.CloneSessionWithID(r.sess, now, id)
+	if child == nil {
+		return "", fmt.Errorf("no session attached — nothing to clone")
+	}
+	if r.store != nil {
+		if err := r.store.Save(child); err != nil {
+			return "", err
+		}
+	}
+	r.adoptSession(child)
+	return child.Label(), nil
+}
+
+// ForkSession branches the current session at a user message (a transcript
+// index from ForkPoints): the new session keeps the transcript through that
+// message, drops everything after it, records the parent and branch point, and
+// becomes the current session. The parent is left exactly as it was — a fork is
+// a new branch beside it, not a rewrite of it.
+//
+// The runner's in-memory carry is reset to the forked session's (so the model
+// sees only the retained turns) and the loop's SessionHistory is re-seeded, so
+// the very next submission continues from the branch point. The child is saved
+// immediately when a store is attached. Returns the new session's label.
+func (r *LoopRunner) ForkSession(at int) (string, error) {
+	if r == nil || r.sess == nil {
+		return "", fmt.Errorf("no session attached — nothing to fork")
+	}
+	now := r.now()
+	id := session.NewID(now)
+	if r.store != nil {
+		id = r.store.FreshID(now)
+	}
+	child, err := session.ForkSessionWithID(r.sess, at, now, id)
+	if err != nil {
+		return "", err
+	}
+	if r.store != nil {
+		if err := r.store.Save(child); err != nil {
+			return "", err
+		}
+	}
+	r.adoptSession(child)
+	return child.Label(), nil
+}
+
+// SessionTranscript returns the current session's display transcript, so a
+// /clone or /fork can replace the TUI's visible conversation with the new
+// branch's. It is a copy (the caller must not mutate the session).
+func (r *LoopRunner) SessionTranscript() []session.DisplayItem {
+	if r == nil || r.sess == nil {
+		return nil
+	}
+	return append([]session.DisplayItem(nil), r.sess.Transcript...)
+}
+
+// ForkPoints lists the current session's user messages as /fork branch points.
+func (r *LoopRunner) ForkPoints() []session.ForkPoint {
+	if r == nil || r.sess == nil {
+		return nil
+	}
+	return session.ForkPoints(r.sess)
+}
+
+// adoptSession makes child the session this runner is attached to: the
+// in-memory carry is replaced with the child's (a fork must not keep the
+// parent's later turns), the loop's carried history is re-seeded, and the
+// last-run memo is cleared — a "continue" after a fork/clone must not resume
+// the parent's last run.
+func (r *LoopRunner) adoptSession(child *session.Session) {
+	r.sess = child
+	r.session = append([]llm.Message{}, child.Messages...)
+	r.lastRun = nil
+	if r.loop != nil {
+		r.loop.SessionHistory = r.session
+	}
+}
+
 // WithSystemRebuilder attaches the /reload hook that rebuilds the loop's base
 // system prompt from freshly discovered skills (the <available_skills> index is
 // part of it), plus the counter that keeps Report.SkillsLoaded in step. Without

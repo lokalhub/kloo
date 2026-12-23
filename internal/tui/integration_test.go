@@ -44,6 +44,14 @@ func (r *scriptRunner) ExportSession(string, session.ExportFormat) (string, erro
 	return "", nil
 }
 
+func (r *scriptRunner) CloneSession() (string, error) { return "", nil }
+
+func (r *scriptRunner) ForkSession(int) (string, error) { return "", nil }
+
+func (r *scriptRunner) ForkPoints() []session.ForkPoint { return nil }
+
+func (r *scriptRunner) SessionTranscript() []session.DisplayItem { return nil }
+
 // TestIntegrationFullRunFrame: a full synthetic run (stream → edit card →
 // run_command card → done) renders the integrated transcript + advanced status.
 func TestIntegrationFullRunFrame(t *testing.T) {

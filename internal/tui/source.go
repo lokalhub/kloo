@@ -93,4 +93,24 @@ type Runner interface {
 	// returns the absolute path written. It is the /export command: the export is
 	// the same session file the next launch resumes, rendered for sharing.
 	ExportSession(path string, format session.ExportFormat) (string, error)
+
+	// CloneSession duplicates the current session into a new independent
+	// session (new id, parent recorded, full transcript) and makes it the
+	// current one; returns the new session's label. /clone.
+	CloneSession() (string, error)
+
+	// ForkSession branches the current session at a user message (the
+	// transcript index of a session.ForkPoint): the new session keeps the
+	// transcript through that message and drops the rest, records the parent
+	// and branch point, and becomes the current session. /fork.
+	ForkSession(at int) (string, error)
+
+	// ForkPoints lists the current session's user messages as branch points for
+	// /fork. Empty when there is no session or no user turn yet.
+	ForkPoints() []session.ForkPoint
+
+	// SessionTranscript returns the current session's display transcript (the
+	// conversation as it will be saved), for /clone and /fork to re-render the
+	// TUI after switching to a new branch. A runner with no session returns nil.
+	SessionTranscript() []session.DisplayItem
 }

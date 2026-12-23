@@ -40,6 +40,14 @@ func (r gaugeRunner) ExportSession(string, session.ExportFormat) (string, error)
 	return "", nil
 }
 
+func (r gaugeRunner) CloneSession() (string, error) { return "", nil }
+
+func (r gaugeRunner) ForkSession(int) (string, error) { return "", nil }
+
+func (r gaugeRunner) ForkPoints() []session.ForkPoint { return nil }
+
+func (r gaugeRunner) SessionTranscript() []session.DisplayItem { return nil }
+
 // typeAndEnter types a line into the input and presses Enter.
 func typeAndEnter(m Model, line string) Model {
 	m = apply(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(line)})
