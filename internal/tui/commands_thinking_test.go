@@ -133,6 +133,43 @@ func TestSlashThinkingSurvivesReloadAndProfile(t *testing.T) {
 	}
 }
 
+// An explicit in-session level wins over a reloaded config's noThink baseline:
+// /thinking high then /reload or /profile against a profile with noThink:true
+// must keep the level (effort high, NoThink false, label high), not silently
+// discard it — only /thinking default returns to the baseline.
+func TestSlashThinkingLevelWinsOverReloadedNoThinkBaseline(t *testing.T) {
+	for _, via := range []string{"/reload", "/profile other.json"} {
+		t.Run(via, func(t *testing.T) {
+			m := sized(New(Config{
+				Model: "m",
+				ReloadContext: func() (ReloadContextResult, error) {
+					return ReloadContextResult{Runtime: RuntimeConfig{Provider: "p", Model: "m2", ContextTokens: 64000, NoThink: true}}, nil
+				},
+				ReloadProfile: func(path string) (RuntimeConfig, string, error) {
+					return RuntimeConfig{Provider: "p2", Model: "m3", ContextTokens: 64000, NoThink: true}, "loaded", nil
+				},
+			}), tw, th)
+			m = typeAndEnter(m, "/thinking high")
+			m = typeAndEnter(m, via)
+			if m.runtime.ReasoningEffort != "high" {
+				t.Errorf("%s changed the /thinking level: %q", via, m.runtime.ReasoningEffort)
+			}
+			if m.runtime.NoThink {
+				t.Errorf("%s let the reloaded noThink baseline override the explicit level", via)
+			}
+			if got := m.thinkingLabel(); got != "high" {
+				t.Errorf("thinkingLabel = %q, want high", got)
+			}
+			// Returning to default goes back to the reloaded baseline (off).
+			m = typeAndEnter(m, "/thinking default")
+			if m.runtime.ReasoningEffort != "" || !m.runtime.NoThink || m.thinkingLabel() != "off" {
+				t.Errorf("default after reloaded noThink: effort=%q NoThink=%v label=%q, want \"\"/true/off",
+					m.runtime.ReasoningEffort, m.runtime.NoThink, m.thinkingLabel())
+			}
+		})
+	}
+}
+
 // An unknown level is rejected without touching the current setting.
 func TestSlashThinkingRejectsUnknownLevel(t *testing.T) {
 	m := typeAndEnter(newSized(), "/thinking medium")

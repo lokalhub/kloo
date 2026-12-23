@@ -569,17 +569,34 @@ func (m Model) slashThinking(value string) Model {
 	switch value {
 	case "off", "none":
 		m.runtime.ReasoningEffort = "none"
-		m.runtime.NoThink = false
 	case "low", "medium", "high":
 		m.runtime.ReasoningEffort = value
-		m.runtime.NoThink = false
 	case "on", "default", "reset":
 		m.runtime.ReasoningEffort = ""
-		m.runtime.NoThink = baseline
 	default:
 		return m.appendItem(infoItem{text: fmt.Sprintf("thinking: invalid level %q (valid: %s, default)", value, strings.Join(thinkingLevels, ", "))})
 	}
+	m.runtime.NoThink = thinkingNoThink(m.runtime.NoThinkLocked, baseline, m.runtime.ReasoningEffort)
 	return m.appendItem(infoItem{text: "thinking: " + m.thinkingLabel() + " — applies to the next run"})
+}
+
+// thinkingNoThink derives the loop's NoThink switch from the three inputs that
+// decide whether thinking is off: a locked launch flag, the launch/profile
+// noThink baseline, and the in-session /thinking level. An explicit level
+// (low/medium/high) WINS over the baseline — a /reload or /profile against a
+// config whose profile has noThink:true must not silently discard the level
+// the user just chose; only "default" (effort "") returns to the baseline.
+func thinkingNoThink(locked, baseline bool, effort string) bool {
+	if locked {
+		return true
+	}
+	if effort == "" {
+		return baseline
+	}
+	// Any explicit level (including "none" for /thinking off) is the user's
+	// choice: the baseline does not get to override it. "none" already sends
+	// reasoning_effort=none through withThinkingControl.
+	return false
 }
 
 // thinkingLabel is the current thinking level as shown in the header and by
@@ -673,7 +690,7 @@ func (m Model) slashProfile(path string) Model {
 	m.runtime.NoThinkLocked = locked
 	m.runtime.NoThinkBaseline = rc.NoThink || locked
 	m.runtime.ReasoningEffort = effort
-	m.runtime.NoThink = locked || m.runtime.NoThinkBaseline || effort == "none"
+	m.runtime.NoThink = thinkingNoThink(locked, m.runtime.NoThinkBaseline, effort)
 	m.profilePath = path
 	if rc.Model != "" {
 		m.modelName = rc.Model
@@ -733,7 +750,7 @@ func (m Model) slashReload() Model {
 	m.runtime.NoThinkLocked = locked
 	m.runtime.NoThinkBaseline = res.Runtime.NoThink || locked
 	m.runtime.ReasoningEffort = effort
-	m.runtime.NoThink = locked || m.runtime.NoThinkBaseline || effort == "none"
+	m.runtime.NoThink = thinkingNoThink(locked, m.runtime.NoThinkBaseline, effort)
 	if res.Runtime.Model != "" {
 		m.modelName = res.Runtime.Model
 		m.status.model = res.Runtime.Model
