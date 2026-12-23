@@ -15,7 +15,7 @@
 │ ⌘ run_command  go test ./internal/tools    exit 1 ✗                                  │
 │   FAIL                                                                               │
 └──────────────────────────────────────────────────────────────────────────────────────┘
-Latest: Scope checks are wired before writes; fixing read-only precedence test.
+Latest: add per-file scope enforcement without weakening the workspace jail
 ⠋ Cooking…  running go test ./internal/tools · 12s · 14.4k tok · esc to interrupt
 
 ┌────────────────────────────────────────────────────────────────────────────────────────┐

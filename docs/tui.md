@@ -185,13 +185,15 @@ the thinking line so you can follow the run without scrolling:
 └ ─ old / + new ─────────────┘
 ┌ ⌘ run_command  go test ./internal/tools  exit 1 ✗ ┐
 └ FAIL ─────────────────────────────────────────────┘
-Latest: Scope checks are wired before writes; fixing read-only precedence test.
+Latest: add per-file scope enforcement without weakening the workspace jail
 ⠋ Cooking…  running go test ./internal/tools · 12s · 14.4k tok · esc to interrupt
 > ▏
 ```
 
-- **Latest assistant** — the most recent finalized assistant summary line, kept above
-  the input until the run ends.
+- **Latest** — the anchor is the **user's latest request**, condensed to one line and
+  kept above the input for the whole run. It answers "what am I waiting for?": the
+  agent's last thinking/prose line ("I'll start by reading…") is progress detail and
+  stays on the thinking line below, never the anchor.
 - **Activity log** — transient notices (e.g. a model-call retry: `✓` done / `→`
   running / `✗` fail), a compact glance. Tool usage is **not** folded into it: each
   tool is shown once, as its transcript card, so the command/edit is not repeated

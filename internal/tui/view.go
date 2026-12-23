@@ -174,14 +174,13 @@ func (m Model) renderRunningRegions() string {
 	// and the task is still one scroll away. Latest/activity-log below are kept —
 	// those are genuinely not in the transcript yet.
 
-	// Latest assistant summary (amber label per the mock), pinned until run end.
-	// Frozen once the run has produced its first tool call: each tool result
-	// appends a card to the transcript, which would otherwise scroll the just-
-	// streamed prose out of view while the "Latest:" pin kept restating it in a
-	// moving frame. After the first tool the pin holds the pre-tool prose steady
-	// (the "frozen" anchor the phone console reads), instead of tracking every
-	// post-tool message and vanishing between them.
-	if s := strings.TrimSpace(m.frozenSummary()); s != "" {
+	// Latest anchor (amber label per the mock), pinned until run end: the user's
+	// latest request, not the agent's last thinking/prose line. The anchor must
+	// answer "what am I waiting for?" — an assistant "I'll start by reading…" is
+	// progress detail and is shown by the thinking line below, not as the anchor.
+	// The user's line is condensed to one row so a long request cannot eat the
+	// active-run region.
+	if s := m.latestAnchor(); s != "" {
 		lines = append(lines, truncate(warning.Render("Latest: ")+s, w))
 	}
 
