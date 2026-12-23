@@ -76,6 +76,20 @@ func (r *forkRunner) NewSession() (string, error) {
 	return fresh.Label(), nil
 }
 
+// SessionInfo reports the fake's current session, so /session can be exercised
+// alongside the real runner.
+func (r *forkRunner) SessionInfo() (SessionInfo, bool) {
+	if r.sess == nil {
+		return SessionInfo{}, false
+	}
+	s := r.sess
+	return SessionInfo{
+		ID: s.ID, Name: s.Name, Label: s.Label(), Title: s.Title, Model: s.Model, Provider: s.Provider,
+		Runs: s.Runs, Messages: len(s.Messages), Transcript: len(s.Transcript), ParentID: s.ParentID,
+		Created: formatSessionTime(s.Created), Updated: formatSessionTime(s.Updated),
+	}, true
+}
+
 func (r *forkRunner) SessionTranscript() []session.DisplayItem {
 	if r.sess == nil {
 		return nil

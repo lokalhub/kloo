@@ -9,6 +9,26 @@ import (
 	"github.com/lokalhub/kloo/internal/session"
 )
 
+// SessionInfo is the snapshot /session prints: what the current session is
+// (id, name, model, title) and how much has happened in it (runs, messages,
+// transcript blocks, tokens spent this launch). Read-only, filled by the runner.
+type SessionInfo struct {
+	ID         string
+	Name       string
+	Label      string
+	Title      string
+	Model      string
+	Provider   string
+	Runs       int
+	Messages   int  // model-facing carried messages (one recap per run)
+	Transcript int  // human-facing display blocks (user/assistant/tool)
+	TokensUsed int  // cumulative tokens spent for this session this launch (0 before any run)
+	HasTokens  bool // true once a run report was folded in (a measured 0 is not "not measured")
+	ParentID   string
+	Created    string
+	Updated    string
+}
+
 // TaskSource is the seam that feeds submitted task strings into the program as
 // submitTaskMsg values. The interactive keyboard path is the ONE v1
 // implementation; this abstraction exists so a future stdin/J1-provider source
@@ -121,4 +141,10 @@ type Runner interface {
 	// The session left behind is left untouched on disk. Returns the new
 	// session's label.
 	NewSession() (string, error)
+
+	// SessionInfo returns a read-only snapshot of the current session's
+	// metadata and statistics for /session: id, name, model, run count, message
+	// and transcript counts, and the token spend measured so far. It is a pure
+	// read (no I/O, no mutation); ok is false when no session is attached.
+	SessionInfo() (info SessionInfo, ok bool)
 }

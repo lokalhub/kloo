@@ -50,6 +50,8 @@ func (r gaugeRunner) SessionTranscript() []session.DisplayItem { return nil }
 
 func (r gaugeRunner) NewSession() (string, error) { return "", nil }
 
+func (r gaugeRunner) SessionInfo() (SessionInfo, bool) { return SessionInfo{}, false }
+
 // typeAndEnter types a line into the input and presses Enter.
 func typeAndEnter(m Model, line string) Model {
 	m = apply(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(line)})

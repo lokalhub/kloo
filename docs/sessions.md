@@ -65,6 +65,44 @@ the id still works after a rename. A name that is invalid or already taken is
 rejected and the old name stays in effect: a typo never costs you the
 conversation. `/rename` with no argument prints the current name.
 
+## Session info: `/session`
+
+`/session` inside the TUI prints the current session's identity and statistics —
+the in-session counterpart of `kloo sessions`, and Pi parity for `/session`:
+
+```
+session: kloo-lokal
+  id: 20260622-173701
+  name: kloo-lokal
+  title: rework tabs
+  model: lokal/qwen2.5-coder
+  runs: 2
+  messages: 2  transcript: 6
+  tokens: 12.4k used this session
+  created: 2026-06-22 13:00
+  updated: 2026-06-22 13:40
+```
+
+- `id` is the file name `--resume` accepts; `name` is the `/rename` label when
+  set (the label line is the name when set, else the id); `branched from` shows
+  the parent of a `/clone` or `/fork`.
+- `runs`, `messages` (the model-facing carry, one recap per run) and `transcript`
+  (the display blocks: user, assistant, tool) are read from the session as it
+  stands now, so a `/rename`, `/new`, `/clone` or `/fork` earlier in the launch
+  is reflected immediately.
+- `tokens` is the cumulative spend measured for **the current session** this
+  launch. The session file records no token total, so a freshly resumed session
+  prints `none measured yet` until its first run here rather than inventing a
+  number, and `/new`, `/clone` and `/fork` start the new conversation at zero
+  instead of inheriting the spend of the session they branched from. A run that
+  genuinely used 0 tokens still counts as measured (`tokens: 0 used this
+  session`), distinct from no run yet.
+- `model` is the **active runtime** model/provider (what the next run will
+  send), so a `/model`, `/provider`, `/profile` or `/reload` switch is reflected
+  immediately rather than only after the next run.
+- `/session` is read-only: it assembles nothing, calls no model and writes
+  nothing.
+
 ## Listing sessions
 
 `kloo sessions` prints the saved sessions in the current workspace, newest-updated

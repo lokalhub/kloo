@@ -129,6 +129,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashVerbose(), nil
 	case "/context":
 		return m.slashContext(), nil
+	case "/session":
+		return m.slashSession(), nil
 	case "/rename":
 		return m.slashRename(arg), nil
 	case "/export":
@@ -297,6 +299,73 @@ func (m Model) slashContext() Model {
 		return m.appendItem(infoItem{text: "/context: no prompt assembled yet — submit a task first, then /context shows what it cost"})
 	}
 	return m.appendItem(infoItem{text: renderContextGauge(g)})
+}
+
+// slashSession prints the current session's identity and statistics — Pi
+// parity for /session: id, /rename name, model, run count, message count and
+// token usage. Everything is read from the runner's live session snapshot, so
+// it reflects a /rename, /new, /clone or /fork made earlier in the launch
+// without the TUI caching anything. It assembles nothing and calls no model.
+//
+// Token usage is the cumulative spend measured THIS launch: the session file
+// records no token total, so a freshly resumed session shows "not measured"
+// until its first run here rather than inventing a number.
+func (m Model) slashSession() Model {
+	if m.runner == nil {
+		return m.appendItem(infoItem{text: "/session: no session attached — nothing to show"})
+	}
+	info, ok := m.runner.SessionInfo()
+	if !ok || info.ID == "" {
+		return m.appendItem(infoItem{text: "/session: no session attached — nothing to show"})
+	}
+	var b strings.Builder
+	b.WriteString("session: " + info.Label + "\n")
+	fmt.Fprintf(&b, "  id: %s\n", info.ID)
+	if info.Name != "" {
+		fmt.Fprintf(&b, "  name: %s\n", info.Name)
+	}
+	if info.Title != "" {
+		fmt.Fprintf(&b, "  title: %s\n", info.Title)
+	}
+	// The ACTIVE runtime model is what the next run will send, and /model, /provider,
+	// /profile and /reload change it immediately while the session's saved triple
+	// only catches up in applyRuntime at the next run. Prefer the live runtime so
+	// /session never shows the model the user just switched away from; fall back to
+	// the session's saved triple (then the launch model) when the runtime is empty
+	// (e.g. a test fake runner with no runtime wired).
+	model := m.runtime.Model
+	provider := m.runtime.Provider
+	if model == "" {
+		model = info.Model
+		provider = info.Provider
+	}
+	if model == "" {
+		model = m.modelName
+	}
+	if provider != "" && model != "" {
+		model = provider + "/" + model
+	}
+	if model == "" {
+		model = "(none)"
+	}
+	fmt.Fprintf(&b, "  model: %s\n", model)
+	fmt.Fprintf(&b, "  runs: %d\n", info.Runs)
+	fmt.Fprintf(&b, "  messages: %d  transcript: %d\n", info.Messages, info.Transcript)
+	if info.HasTokens {
+		fmt.Fprintf(&b, "  tokens: %s used this session\n", human(info.TokensUsed))
+	} else {
+		b.WriteString("  tokens: none measured yet — no run has completed in this session\n")
+	}
+	if info.ParentID != "" {
+		fmt.Fprintf(&b, "  branched from: %s\n", info.ParentID)
+	}
+	if info.Created != "" {
+		fmt.Fprintf(&b, "  created: %s\n", info.Created)
+	}
+	if info.Updated != "" {
+		fmt.Fprintf(&b, "  updated: %s\n", info.Updated)
+	}
+	return m.appendItem(infoItem{text: strings.TrimRight(b.String(), "\n")})
 }
 
 // slashRename gives the current session a user-facing name. The name is what

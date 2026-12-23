@@ -46,6 +46,8 @@ func (r *taskRecorder) SessionTranscript() []session.DisplayItem { return nil }
 
 func (r *taskRecorder) NewSession() (string, error) { return "", nil }
 
+func (r *taskRecorder) SessionInfo() (SessionInfo, bool) { return SessionInfo{}, false }
+
 func writeTUISkill(t *testing.T, dir, name, content string) skills.Skill {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {

@@ -57,6 +57,18 @@ type LoopRunner struct {
 	// skillsLoaded, when set, records the count of advertised skills after a
 	// reload, so Report.SkillsLoaded keeps agreeing with the prompt.
 	skillsLoaded func([]skills.Skill) int
+	// tokensSpent is the cumulative token spend of the runs in THIS session
+	// during this launch, summed from each run's Report.TokensUsed, for /session.
+	// It is reset whenever the runner switches sessions (adoptSession) and is
+	// not persisted: the session file records no token total (pre-existing
+	// sessions load without one), so /session reports what THIS launch measured
+	// for the current session and says so when no run has reported yet.
+	tokensSpent int
+	// hasTokens records that at least one run report was folded into tokensSpent
+	// in this session. Without it a run that genuinely used 0 tokens (an instant
+	// error, a cached reply) is indistinguishable from "no run yet" and /session
+	// would say "none measured" after a real run.
+	hasTokens bool
 }
 
 // runMemo is the previous run in the form a resume needs: what was asked, what the
@@ -269,6 +281,41 @@ func (r *LoopRunner) SessionTranscript() []session.DisplayItem {
 	return append([]session.DisplayItem(nil), r.sess.Transcript...)
 }
 
+// SessionInfo returns a read-only snapshot of the current session for /session:
+// id, name, model, run/message/transcript counts and the token spend measured
+// for THIS session in this launch (zeroed on /new, /clone, /fork). ok is false
+// when no session is attached.
+func (r *LoopRunner) SessionInfo() (SessionInfo, bool) {
+	if r == nil || r.sess == nil {
+		return SessionInfo{}, false
+	}
+	s := r.sess
+	return SessionInfo{
+		ID:         s.ID,
+		Name:       s.Name,
+		Label:      s.Label(),
+		Title:      s.Title,
+		Model:      s.Model,
+		Provider:   s.Provider,
+		Runs:       s.Runs,
+		Messages:   len(s.Messages),
+		Transcript: len(s.Transcript),
+		TokensUsed: r.tokensSpent,
+		HasTokens:  r.hasTokens,
+		ParentID:   s.ParentID,
+		Created:    formatSessionTime(s.Created),
+		Updated:    formatSessionTime(s.Updated),
+	}, true
+}
+
+// formatSessionTime renders a session timestamp for /session, or "" when unset.
+func formatSessionTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
 // ForkPoints lists the current session's user messages as /fork branch points.
 func (r *LoopRunner) ForkPoints() []session.ForkPoint {
 	if r == nil || r.sess == nil {
@@ -279,13 +326,17 @@ func (r *LoopRunner) ForkPoints() []session.ForkPoint {
 
 // adoptSession makes child the session this runner is attached to: the
 // in-memory carry is replaced with the child's (a fork must not keep the
-// parent's later turns), the loop's carried history is re-seeded, and the
-// last-run memo is cleared — a "continue" after a fork/clone/new must not
-// resume the parent's last run.
+// parent's later turns), the loop's carried history is re-seeded, the last-run
+// memo is cleared — a "continue" after a fork/clone/new must not resume the
+// parent's last run — and the per-session token spend is zeroed so /session
+// reports the new conversation's own usage rather than the one it was left
+// from.
 func (r *LoopRunner) adoptSession(child *session.Session) {
 	r.sess = child
 	r.session = append([]llm.Message{}, child.Messages...)
 	r.lastRun = nil
+	r.tokensSpent = 0
+	r.hasTokens = false
 	if r.loop != nil {
 		r.loop.SessionHistory = r.session
 	}
@@ -567,6 +618,8 @@ func (r *LoopRunner) Start(ctx context.Context, task string, runtime RuntimeConf
 	r.send(streamDoneMsg{})
 	if rep != nil {
 		r.lastRun = &runMemo{task: task, log: disp, rep: rep}
+		r.tokensSpent += rep.TokensUsed
+		r.hasTokens = true
 		r.session = capSession(append(r.session, sessionRecap(task, rep)))
 		if r.sess != nil {
 			r.sess.Transcript = capDisplay(append(r.sess.Transcript, disp...))
