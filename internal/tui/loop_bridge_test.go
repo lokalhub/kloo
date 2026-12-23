@@ -513,6 +513,55 @@ func TestSessionRecapIncludesReply(t *testing.T) {
 	}
 }
 
+// TestSessionRecapCarriesTheSubstantiveReply pins the fix for "what did you
+// implement?" coming back as "I don't have the details": a rail-stopped run
+// ends with a short "done" line, while the explanation it gave earlier was the
+// real answer. The recap must carry that explanation, and the files the run
+// changed, so a follow-up can answer from it the way Pi does from its history.
+func TestSessionRecapCarriesTheSubstantiveReply(t *testing.T) {
+	explanation := "All tests pass. Here's what I changed.\n\n## What was wrong\n\n" +
+		"kloo's markdown renderer was a deliberately minimal styler that handled only **bold**, `code`, and a " +
+		"handful of other constructs; fenced code blocks, numbered lists and blockquotes passed through as plain text."
+	closing := "The tests are passing (`ok github.com/lokalhub/kloo/internal/tui`). The work is done."
+	recap := sessionRecap("improve the markdown rendering", &agent.Report{
+		Reason:       agent.ReasonUnverified,
+		Steps:        28,
+		ChangedPaths: []string{"internal/tui/markdown.go", "internal/tui/theme.go"},
+		Transcript: []llm.Message{
+			{Role: llm.RoleUser, Content: "improve the markdown rendering"},
+			{Role: llm.RoleAssistant, Content: explanation},
+			{Role: llm.RoleTool, Content: "ok github.com/lokalhub/kloo/internal/tui"},
+			{Role: llm.RoleAssistant, Content: closing},
+		},
+	})
+	if !strings.Contains(recap.Content, "What was wrong") {
+		t.Errorf("recap lost the substantive explanation:\n%s", recap.Content)
+	}
+	if !strings.Contains(recap.Content, closing) {
+		t.Errorf("recap lost the last line kloo said:\n%s", recap.Content)
+	}
+	if !strings.Contains(recap.Content, "internal/tui/markdown.go") || !strings.Contains(recap.Content, "internal/tui/theme.go") {
+		t.Errorf("recap missing the files the run changed:\n%s", recap.Content)
+	}
+	// The explanation is the reply — not truncated to the old 240-char one-liner.
+	if !strings.Contains(recap.Content, "fenced code blocks, numbered lists and blockquotes") {
+		t.Errorf("recap truncated the explanation:\n%s", recap.Content)
+	}
+}
+
+// TestRecapReplyShortOnly: with no substantive explanation in the transcript,
+// the reply is just the last line — no synthetic "(last thing kloo said: …)"
+// suffix that would only repeat it.
+func TestRecapReplyShortOnly(t *testing.T) {
+	got := recapReply([]llm.Message{
+		{Role: llm.RoleUser, Content: "hi"},
+		{Role: llm.RoleAssistant, Content: "Hello! How can I help?"},
+	})
+	if got != "Hello! How can I help?" {
+		t.Errorf("recapReply = %q, want the short reply verbatim", got)
+	}
+}
+
 // TestCapSession keeps the most recent messages and never grows past the cap.
 func TestCapSession(t *testing.T) {
 	var s []llm.Message

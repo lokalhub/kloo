@@ -512,12 +512,19 @@ func resumeBrief(ask string, prev *runMemo) string {
 
 // sessionRecap builds the single context message carried to the NEXT submission so
 // a follow-up ("what's the issue?", "continue", "why?") has what happened — the
-// task, how the run ended (reason, error, failing verify), and the reply kloo gave.
+// task, how the run ended (reason, error, failing verify), the files it changed,
+// and the answer kloo gave.
 //
 // It is a USER-role context message, NOT an assistant turn: a small model replays
 // an assistant note as its own output (parroting it verbatim). Framing it as
 // bracketed background context the user is providing keeps the model responding to
 // the current task instead of echoing or continuing the prior run.
+//
+// "What did you implement?" is the question this exists to answer. A run that ends
+// on a rail (unverified, budget) typically produced its real explanation several
+// turns before the last one, and its closing line is a one-sentence "done" — so
+// the recap carries the last SUBSTANTIVE reply, not just the last line, and the
+// paths the run changed (ChangedPaths) even when the model never restated them.
 func sessionRecap(task string, rep *agent.Report) llm.Message {
 	var b strings.Builder
 	b.WriteString("(Background from earlier in this kloo session — context only, not a new request.)\n")
@@ -537,10 +544,70 @@ func sessionRecap(task string, rep *agent.Report) llm.Message {
 	if rep.RolledBack {
 		b.WriteString(" The workspace was rolled back to the pre-run checkpoint.")
 	}
-	if ans := lastAssistantContent(rep.Transcript); ans != "" {
-		fmt.Fprintf(&b, "\nkloo's reply: %s", oneLine(ans))
+	if len(rep.ChangedPaths) > 0 {
+		fmt.Fprintf(&b, "\nFiles changed: %s", strings.Join(rep.ChangedPaths, ", "))
+	}
+	if ans := recapReply(rep.Transcript); ans != "" {
+		fmt.Fprintf(&b, "\nkloo's reply: %s", ans)
 	}
 	return llm.Message{Role: llm.RoleUser, Content: b.String()}
+}
+
+// recapReplyMaxChars bounds the reply text folded into the session recap. It has
+// to be large enough to carry the explanation a substantive answer gives ("what
+// was wrong", "what changed", the files) rather than the 240-char one-liner that
+// used to truncate it away, and small enough that the recap stays one context
+// message rather than a second transcript.
+const recapReplyMaxChars = 800
+
+// recapSubstantiveMinChars is the length at which an assistant message counts as
+// the run's explanation rather than a closing "done" line. Below it the reply is
+// kept as the last thing said, but the recap also looks further back for the
+// answer the user would ask about.
+const recapSubstantiveMinChars = 200
+
+// recapReply picks the text to fold into the recap as "kloo's reply".
+//
+// It prefers the last SUBSTANTIVE assistant message (a real explanation) over the
+// last line of the run, which on a rail-stopped run is usually a short "tests
+// pass, done". When the two differ, the last line is kept too (bounded), because
+// it is what the user saw last and a follow-up may refer to it. Each candidate is
+// whitespace-collapsed and bounded to recapReplyMaxChars.
+func recapReply(msgs []llm.Message) string {
+	last, substantive := "", ""
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != llm.RoleAssistant {
+			continue
+		}
+		c := strings.TrimSpace(msgs[i].Content)
+		if c == "" {
+			continue
+		}
+		if last == "" {
+			last = c
+		}
+		if len(c) >= recapSubstantiveMinChars {
+			substantive = c
+			break
+		}
+	}
+	if substantive == "" {
+		return boundReply(last)
+	}
+	out := boundReply(substantive)
+	if last != substantive {
+		out += " (last thing kloo said: " + boundReply(last) + ")"
+	}
+	return out
+}
+
+// boundReply collapses a reply to one line and caps it at recapReplyMaxChars.
+func boundReply(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > recapReplyMaxChars {
+		s = string(r[:recapReplyMaxChars-1]) + "…"
+	}
+	return s
 }
 
 // lastAssistantContent returns the last assistant message's prose (the reply kloo
