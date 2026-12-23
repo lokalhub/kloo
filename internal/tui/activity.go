@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"strconv"
 	"strings"
 )
 
@@ -80,48 +79,6 @@ func (e activityEntry) styled() string {
 	}
 }
 
-// activityFromTool derives a compact log entry (kind + text) from a completed tool
-// event — the same signal the transcript cards use, flattened to one glance line.
-func activityFromTool(msg toolEventMsg) (activityKind, string) {
-	switch msg.Name {
-	case "edit_file", "write_file":
-		verb := "edited"
-		if msg.Name == "write_file" {
-			verb = "wrote"
-		}
-		if msg.Path != "" {
-			return actDone, verb + " " + msg.Path
-		}
-		return actDone, verb
-	case "run_command":
-		cmd := firstLine(msg.Command)
-		if msg.ExitCode != 0 {
-			return actFail, "ran " + cmd + " (exit " + strconv.Itoa(msg.ExitCode) + ")"
-		}
-		return actDone, "ran " + cmd
-	case "read_file":
-		return actDone, "read " + orDash(msg.Summary, msg.Path)
-	case "list_dir":
-		return actDone, "listed " + orDash(msg.Summary, msg.Path)
-	case "read_dir":
-		return actDone, "read " + orDash(msg.Summary, msg.Path)
-	case "search":
-		return actDone, "searched " + msg.Summary
-	default:
-		return actDone, orDash(msg.Summary, msg.Name)
-	}
-}
-
-// orDash returns the first non-empty of the candidates, else "…".
-func orDash(candidates ...string) string {
-	for _, c := range candidates {
-		if strings.TrimSpace(c) != "" {
-			return c
-		}
-	}
-	return "…"
-}
-
 // summaryLine condenses finalized assistant prose to one line for the pinned
 // "Latest assistant" region: collapse whitespace/newlines and keep the leading
 // sentence-ish chunk. Empty in → empty out (region stays hidden).
@@ -160,12 +117,4 @@ func (m *Model) freezeSummary() {
 	if s := strings.TrimSpace(m.latestSummary); s != "" {
 		m.frozenSummaryText = s
 	}
-}
-
-// firstLine returns the first line of s (trimmed), for compact command display.
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return strings.TrimSpace(s)
 }

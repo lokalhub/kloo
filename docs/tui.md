@@ -176,27 +176,26 @@ The line self-terminates when a run ends.
 
 ## 5. Active-run layout
 
-While a run is in flight, kloo pins three compact panels between the transcript and
+While a run is in flight, kloo pins compact panels between the transcript and
 the thinking line so you can follow the run without scrolling:
 
 ```
 … transcript (scrollable) …
-Task: add per-file scope enforcement without weakening the workspace jail  · running go test
+┌ ✎ internal/tools/scope.go ┐   ← the transcript card: the ONE display of the edit
+└ ─ old / + new ─────────────┘
+┌ ⌘ run_command  go test ./internal/tools  exit 1 ✗ ┐
+└ FAIL ─────────────────────────────────────────────┘
 Latest: Scope checks are wired before writes; fixing read-only precedence test.
-✓ read internal/tools/workspace.go · 118 lines
-✓ edited internal/tools/scope.go
-✗ ran go test ./internal/tools (exit 1)
 ⠋ Cooking…  running go test ./internal/tools · 12s · 14.4k tok · esc to interrupt
 > ▏
 ```
 
-- **Task header** — the original request, pinned so long runs never lose the goal,
-  plus the current in-flight activity on the right.
 - **Latest assistant** — the most recent finalized assistant summary line, kept above
   the input until the run ends.
-- **Activity log** — the last few tool/step outcomes (`✓` done / `→` running / `✗`
-  fail), a compact glance derived from the same signals as the transcript cards. The
-  full transcript still records every card and assistant turn.
+- **Activity log** — transient notices (e.g. a model-call retry: `✓` done / `→`
+  running / `✗` fail), a compact glance. Tool usage is **not** folded into it: each
+  tool is shown once, as its transcript card, so the command/edit is not repeated
+  twice above the spinner.
 
 The panels appear only during a run and vanish at the stop report, so the idle layout
 is unchanged. They respect `NO_COLOR`/non-TTY degrade and the existing
