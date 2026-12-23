@@ -841,3 +841,74 @@ func TestStartCarriesTranscriptWhenMessagesEmpty(t *testing.T) {
 		t.Errorf("carried history should start with the prior user turn: %+v", loop.SessionHistory)
 	}
 }
+
+// streamFailClient emits one delta and then fails with a retryable error.
+type streamFailClient struct{ err error }
+
+func (c streamFailClient) Complete(context.Context, llm.ChatRequest) (llm.ChatResponse, error) {
+	return llm.ChatResponse{}, c.err
+}
+
+func (c streamFailClient) Stream(_ context.Context, _ llm.ChatRequest, onDelta func(llm.Delta) error) (llm.ChatResponse, error) {
+	if onDelta != nil {
+		if err := onDelta(llm.Delta{Role: llm.RoleAssistant, Content: "partial"}); err != nil {
+			return llm.ChatResponse{}, err
+		}
+	}
+	return llm.ChatResponse{}, c.err
+}
+
+// TestLoopRunnerPostTokenFailureIsNotShownAsRetrying: the loop reports a
+// streamed failure after tokens were emitted via OnRetry with zero wait (it is
+// NOT retried — retrying would duplicate the visible output). The TUI must not
+// render "retrying model call 1/1 in 0s" for a call that will never happen.
+func TestLoopRunnerPostTokenFailureIsNotShownAsRetrying(t *testing.T) {
+	root := t.TempDir()
+	ws, err := tools.NewWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{MaxSteps: 5, MaxContextTokens: 8000, ChurnRounds: 3}
+	loop := &agent.Loop{
+		Client:        streamFailClient{err: llm.ErrStreamIncomplete},
+		Adapter:       tools.NativeFCAdapter{},
+		Registry:      tools.NewRegistry(),
+		Budget:        agent.NewBudget(cfg, nil),
+		Churn:         agent.NewChurnDetector(3),
+		Root:          root,
+		ContextTokens: 8000,
+		System:        "you are kloo",
+		LLMRetries:    3,
+	}
+	var msgs []tea.Msg
+	r := NewLoopRunner(loop, ws, 0)
+	r.setSend(func(m tea.Msg) { msgs = append(msgs, m) })
+	runtime := RuntimeConfig{
+		Endpoint:      "https://example.test/v1",
+		Model:         "test-model",
+		ContextTokens: 8000,
+		ToolFormat:    "native",
+		NewClient: func(endpoint, model, apiKey string) llm.LLMClient {
+			return streamFailClient{err: llm.ErrStreamIncomplete}
+		},
+	}
+	r.Start(context.Background(), "hello", runtime, ModeAuto, nil, nil)
+
+	var notices []string
+	for _, m := range msgs {
+		if n, ok := m.(noticeMsg); ok {
+			notices = append(notices, n.text)
+		}
+	}
+	if len(notices) == 0 {
+		t.Fatal("expected a failure notice for the streamed failure")
+	}
+	for _, n := range notices {
+		if strings.Contains(n, "retrying") {
+			t.Errorf("a post-token failure that is not retried must not say 'retrying': %q", n)
+		}
+	}
+	if !strings.Contains(notices[0], "model call failed") {
+		t.Errorf("notice = %q, want a model-call-failed notice", notices[0])
+	}
+}

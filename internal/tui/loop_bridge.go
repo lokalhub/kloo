@@ -476,7 +476,14 @@ func (r *LoopRunner) Start(ctx context.Context, task string, runtime RuntimeConf
 	}
 	r.loop.OnRetry = func(attempt, max int, err error, wait time.Duration) {
 		// A transient model-call failure is being retried — show it as a dim line so a
-		// slow/cold endpoint reads as "retrying", not a frozen run.
+		// slow/cold endpoint reads as "retrying", not a frozen run. A zero-wait
+		// notice is NOT a retry (the loop reports a streamed failure after tokens
+		// were emitted so it is visible, then returns); saying "retrying 1/1 in 0s"
+		// for a call that will never happen is a lie.
+		if wait <= 0 {
+			r.send(noticeMsg{text: fmt.Sprintf("✗ model call failed — %s", humanizeError(err))})
+			return
+		}
 		r.send(noticeMsg{text: fmt.Sprintf("⟳ retrying model call %d/%d in %s — %s",
 			attempt, max, wait.Round(time.Second), humanizeError(err))})
 	}
