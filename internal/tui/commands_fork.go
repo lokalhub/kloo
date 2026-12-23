@@ -22,7 +22,7 @@ func (m Model) slashClone() Model {
 		return m.appendItem(infoItem{text: "/clone: " + oneLineErr(err)})
 	}
 	m.sessionName = label
-	m = m.replaceTranscript(m.runner.SessionTranscript())
+	m = m.resetStatus().replaceTranscript(m.runner.SessionTranscript())
 	return m.appendItem(infoItem{text: "session cloned: " + old + " → " + label +
 		"\n  the original is unchanged; continue in the clone with:  kloo --resume " + label})
 }
@@ -68,7 +68,7 @@ func (m Model) slashFork(arg string) Model {
 			break
 		}
 	}
-	m = m.replaceTranscript(m.runner.SessionTranscript())
+	m = m.resetStatus().replaceTranscript(m.runner.SessionTranscript())
 	msg := "session forked: " + old + " → " + label
 	if preview != "" {
 		msg += "\n  branch point: " + preview
@@ -102,7 +102,7 @@ func (m Model) slashNew() Model {
 		return m.appendItem(infoItem{text: "/new: " + oneLineErr(err) + "\n  session is still " + old})
 	}
 	m.sessionName = label
-	m = m.clearTranscript()
+	m = m.clearTranscript().resetStatus()
 	msg := "new session: " + label
 	if old != "" {
 		msg += "  (was " + old + ")"
@@ -129,6 +129,25 @@ func (m Model) clearTranscript() Model {
 		m.vp.GotoBottom()
 	}
 	return m.appendItem(infoItem{text: renderBrandBanner(m.version, localeSupportsUTF8(m.getenv))})
+}
+
+// resetStatus clears the per-conversation header figures (context gauge, step,
+// token spend, compaction count) when /new, /clone or /fork switches to a
+// different conversation. Those counters describe the session being left; left
+// in place they keep rendering its pressureSegment ("compacting history",
+// "context 92% full") and verbose step/tok/⟲N on the header of a conversation
+// that has no turns yet. Model, provider, effort, maxSteps/maxTokens and mode
+// are configuration, not conversation state, and are kept.
+func (m Model) resetStatus() Model {
+	m.status.step = 0
+	m.status.tokens = 0
+	m.status.compactions = 0
+	m.status.ctxUsed = 0
+	m.status.ctxUsable = 0
+	m.status.ctxTrigger = 0
+	m.status.ctxFree = 0
+	m.status.ctxToCompact = 0
+	return m
 }
 
 // replaceTranscript swaps the visible conversation for the session's display

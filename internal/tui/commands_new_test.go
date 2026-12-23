@@ -309,3 +309,71 @@ func TestLoopRunnerNewSessionClearsLegacyTranscriptCarry(t *testing.T) {
 		}
 	}
 }
+
+// After a run that filled the context window, /new must clear the header's
+// per-conversation figures: the old session's pressure segment ("compacting
+// history" / "context N% full") and the verbose step/tok/compactions counters
+// belong to the conversation being left and must not sit on a fresh, empty one.
+func TestSlashNewClearsStaleStatusFigures(t *testing.T) {
+	r := &forkRunner{renameRunner: renameRunner{id: "20260622-130000"}, sess: forkSampleSession()}
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	seedStatus := func(m Model, step, tokens, compactions int) Model {
+		m.verbose = true
+		m = apply(m, contextMsg{Used: 98000, Usable: 100000, Trigger: 90000, Free: 2000, FreeToCompaction: -8000})
+		m = apply(m, progressMsg{Step: step, MaxSteps: 40, Tokens: tokens, MaxTokens: 480000})
+		return apply(m, memoryMsg{Compactions: compactions})
+	}
+	m = seedStatus(m, 18, 150000, 2)
+	if got := m.status.pressureSegment(); got != "compacting history" {
+		t.Fatalf("setup: pressureSegment = %q, want compacting history", got)
+	}
+	if hdr := m.renderHeader(); !strings.Contains(hdr, "step 18/40") || !strings.Contains(hdr, "\u27f22") {
+		t.Fatalf("setup: verbose header should show the old run's figures:\n%s", hdr)
+	}
+
+	m = typeAndEnter(m, "/new")
+
+	if got := m.status.pressureSegment(); got != "" {
+		t.Errorf("after /new pressureSegment = %q, want empty (old session's context pressure)", got)
+	}
+	hdr := m.renderHeader()
+	for _, stale := range []string{"compacting history", "context 98%", "step 18/40", "\u27f22", "150.0k", "98.0k", "ctx "} {
+		if strings.Contains(hdr, stale) {
+			t.Errorf("after /new header still shows stale figure %q:\n%s", stale, hdr)
+		}
+	}
+	if !strings.Contains(hdr, "step 0/40") || !strings.Contains(hdr, "0/480k tok") {
+		t.Errorf("after /new header should show a zeroed step/token counter, keeping maxSteps/maxTokens:\n%s", hdr)
+	}
+	// Configuration fields survive the reset (maxTokens is the run budget the
+	// progress snapshot set, not conversation state).
+	if m.status.model != "test-model" || m.status.maxSteps != 40 || m.status.maxTokens != 480000 {
+		t.Errorf("resetStatus clobbered config fields: %+v", m.status)
+	}
+}
+
+// /clone and /fork also switch conversations, so they drop the old session's
+// context pressure and counters rather than carrying them onto the branch.
+func TestCloneAndForkResetStaleStatusFigures(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
+	seed := func(m Model) Model {
+		m.verbose = true
+		m = apply(m, contextMsg{Used: 98000, Usable: 100000, Trigger: 90000, Free: 2000, FreeToCompaction: -8000})
+		m = apply(m, progressMsg{Step: 7, MaxSteps: 40, Tokens: 12000, MaxTokens: 480000})
+		return apply(m, memoryMsg{Compactions: 1})
+	}
+
+	r := &forkRunner{renameRunner: renameRunner{id: "20260622-130000"}, sess: forkSampleSession()}
+	m := seed(sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th))
+	m = m.slashClone()
+	if m.status.pressureSegment() != "" || m.status.ctxUsed != 0 || m.status.step != 0 || m.status.tokens != 0 || m.status.compactions != 0 {
+		t.Errorf("/clone left stale status: %+v", m.status)
+	}
+
+	r = &forkRunner{renameRunner: renameRunner{id: "20260622-130000"}, sess: forkSampleSession()}
+	m = seed(sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th))
+	m = m.slashFork("1")
+	if m.status.pressureSegment() != "" || m.status.ctxUsed != 0 || m.status.step != 0 || m.status.tokens != 0 || m.status.compactions != 0 {
+		t.Errorf("/fork left stale status: %+v", m.status)
+	}
+}
