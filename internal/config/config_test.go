@@ -30,10 +30,9 @@ func writeProfile(t *testing.T, body string) string {
 	return path
 }
 
-// computedRunBudgetForTest is the run-token ceiling these fixtures resolve to.
-// DefaultMaxTokens (0) no longer means "unbounded" — config reads 0 as "compute it
-// from the context window", so every fixture at the default ctx lands here. Spelled
-// via ComputeRunTokenBudget rather than a literal so the two cannot drift.
+// computedRunBudgetForTest is the run-token ceiling a run gets when the computed
+// ceiling is OPTED IN (KLOO_RUN_TOKEN_BUDGET=1 / --run-token-budget). It is not the
+// default: MaxTokens 0 is unbounded (Pi parity).
 var computedRunBudgetForTest = ComputeRunTokenBudget(DefaultMaxContextTokens, 0, 0, 0)
 
 func TestResolve(t *testing.T) {
@@ -58,8 +57,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 			},
@@ -79,8 +77,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 			},
@@ -101,8 +98,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 			},
@@ -123,8 +119,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 			},
@@ -145,8 +140,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 			},
@@ -167,8 +161,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 			},
@@ -188,8 +181,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 				NoThink:             true,
@@ -211,8 +203,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 				NoThinkExplicit:     true,
@@ -233,8 +224,7 @@ func TestResolve(t *testing.T) {
 				CuratorBudgetTokens: DefaultCuratorBudgetTokens,
 				MapPosition:         DefaultMapPosition,
 				PromptCache:         DefaultPromptCache,
-				MaxTokens:           computedRunBudgetForTest,
-				MaxTokensComputed:   true,
+				MaxTokens:           0,
 				MaxWallClockSeconds: DefaultMaxWallClockSeconds,
 				ChurnRounds:         DefaultChurnRounds,
 				JSONOnly:            true,
@@ -459,14 +449,21 @@ func TestResolveEffort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fast: %v", err)
 	}
-	// MaxTokens is NOT asserted as 0 any more. Every tier still ships 0, and config
-	// now reads 0 as "compute the ceiling from the context window" — a tier no
-	// longer leaves a run with no token limit at all.
+	// Every tier ships MaxTokens 0, and by default 0 means UNBOUNDED (Pi parity):
+	// a read-only review must not be cut off by a ceiling kloo inferred.
 	if got.Effort != "fast" || got.Model != DefaultModel || got.MaxSteps != 50 || got.ChurnRounds != 2 {
 		t.Errorf("fast tier = %+v", got)
 	}
-	if got.MaxTokens != computedRunBudgetForTest {
-		t.Errorf("fast tier MaxTokens = %d, want the computed %d", got.MaxTokens, computedRunBudgetForTest)
+	if got.MaxTokens != 0 || got.MaxTokensComputed {
+		t.Errorf("fast tier MaxTokens = %d (computed=%v), want 0/unbounded", got.MaxTokens, got.MaxTokensComputed)
+	}
+	// Opting in restores the computed ceiling.
+	gotOpt, err := Resolve(Flags{Effort: strp("fast"), RunTokenBudget: bp(true)}, noEnv, missing)
+	if err != nil {
+		t.Fatalf("fast opt-in: %v", err)
+	}
+	if gotOpt.MaxTokens != computedRunBudgetForTest || !gotOpt.MaxTokensComputed {
+		t.Errorf("fast tier opt-in MaxTokens = %d (computed=%v), want %d", gotOpt.MaxTokens, gotOpt.MaxTokensComputed, computedRunBudgetForTest)
 	}
 
 	// heavy tier seeds patient budgets; the model is NOT changed by the tier.
@@ -1003,4 +1000,62 @@ func TestPromptCacheResolution(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestRunTokenBudgetOptIn: by default MaxTokens 0 is UNBOUNDED (Pi parity — a
+// read-only review is never stopped by a ceiling kloo inferred). The computed
+// unproductive-token ceiling is opt-in via KLOO_RUN_TOKEN_BUDGET=1, the
+// --run-token-budget flag, or the profile's runTokenBudget. An explicit positive
+// --max-tokens is still a hard cap (total spend) and is never "computed".
+func TestRunTokenBudgetOptIn(t *testing.T) {
+	noEnv := func(string) string { return "" }
+	missing := filepath.Join(t.TempDir(), "none.json")
+	wantComputed := ComputeRunTokenBudget(DefaultMaxContextTokens, 0, 0, 0)
+
+	// Default: unbounded, no computed ceiling.
+	got, err := Resolve(Flags{}, noEnv, missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxTokens != 0 || got.MaxTokensComputed {
+		t.Errorf("default = MaxTokens %d computed=%v, want 0/unbounded", got.MaxTokens, got.MaxTokensComputed)
+	}
+
+	// Env opt-in.
+	got, err = Resolve(Flags{}, envFunc(map[string]string{EnvRunTokenBudget: "1"}), missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxTokens != wantComputed || !got.MaxTokensComputed {
+		t.Errorf("env opt-in = MaxTokens %d computed=%v, want %d/true", got.MaxTokens, got.MaxTokensComputed, wantComputed)
+	}
+
+	// Flag opt-in.
+	got, err = Resolve(Flags{RunTokenBudget: bp(true)}, noEnv, missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxTokens != wantComputed || !got.MaxTokensComputed {
+		t.Errorf("flag opt-in = MaxTokens %d computed=%v, want %d/true", got.MaxTokens, got.MaxTokensComputed, wantComputed)
+	}
+
+	// Profile opt-in (per-model entry, like piCompact).
+	prof := writeProfile(t, `{"local": {"runTokenBudget": true}}`)
+	got, err = Resolve(Flags{}, noEnv, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxTokens != wantComputed || !got.MaxTokensComputed {
+		t.Errorf("profile opt-in = MaxTokens %d computed=%v, want %d/true", got.MaxTokens, got.MaxTokensComputed, wantComputed)
+	}
+
+	// An explicit positive --max-tokens is a hard total cap, not computed — even
+	// with the opt-in on.
+	got, err = Resolve(Flags{MaxTokens: ip(12345), RunTokenBudget: bp(true)}, noEnv, missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MaxTokens != 12345 || got.MaxTokensComputed {
+		t.Errorf("explicit cap = MaxTokens %d computed=%v, want 12345/false", got.MaxTokens, got.MaxTokensComputed)
+	}
 }

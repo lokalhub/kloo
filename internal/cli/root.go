@@ -170,6 +170,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 		flagUsableFrac       float64
 		flagTriggerFrac      float64
 		flagWorkingSet       int
+		flagRunTokenBudget   bool
 		flagPiCompact        bool
 		flagCompactReserve   int
 		flagCompactKeep      int
@@ -295,6 +296,9 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			}
 			if fs.Changed("working-set-tokens") {
 				flags.WorkingSetTokens = &flagWorkingSet
+			}
+			if fs.Changed("run-token-budget") {
+				flags.RunTokenBudget = &flagRunTokenBudget
 			}
 			if fs.Changed("pi-compact") {
 				flags.PiCompact = &flagPiCompact
@@ -496,7 +500,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.IntVar(&flagMaxOutputTokens, "max-output-tokens", 0, "PER-REQUEST completion cap sent as max_tokens (0 ⇒ NOT SENT, the default; negative ⇒ computed from the window minus the estimated prompt). Not the same as --max-tokens, which is the whole run")
 	f.BoolVar(&flagNoFinalAnswer, "no-final-answer", false, "do not make a closing tool-free call for an answer when a budget or rail cuts the run short (the last prose kloo produced is still shown)")
 	f.BoolVar(&flagNoChatGate, "no-chat-gate", false, "disable the interactive conversational gate (the extra no-tools classifier call before each run; it answers chit-chat without launching work)")
-	f.IntVar(&flagMaxTokens, "max-tokens", config.DefaultMaxTokens, "cap CUMULATIVE tokens for the run (0 ⇒ computed from the context window, the default; negative ⇒ unbounded). The status line shows used/budget")
+	f.IntVar(&flagMaxTokens, "max-tokens", config.DefaultMaxTokens, "cap CUMULATIVE tokens for the run (0 ⇒ unbounded, the default; negative ⇒ unbounded; a positive number is a hard cap). The status line shows used/budget")
 	f.IntVar(&flagCtx, "ctx", config.DefaultMaxContextTokens, "per-step context window (match your server's -c; needed for a llama-swap/Ollama alias the bundled defaults can't size)")
 	f.IntVar(&flagCurator, "curator-budget", config.DefaultCuratorBudgetTokens, "cap on the context kloo ASSEMBLES per step (the repo map), separate from --ctx which is what the model can hold")
 	f.StringVar(&flagMapPosition, "map-position", config.DefaultMapPosition, "where the repo map goes in the prompt: pinned (default; fixed index + frozen, so the whole prompt is cacheable), tail (after the conversation) or system (legacy)")
@@ -506,6 +510,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.Float64Var(&flagUsableFrac, "usable-window-frac", 0, "fraction of --ctx usable as PROMPT, reserving the rest for the completion and tool schemas (0 ⇒ built-in 0.80)")
 	f.Float64Var(&flagTriggerFrac, "compact-trigger-frac", 0, "fraction of the usable window at which compaction STARTS (0 ⇒ built-in 0.70); multiplies with --usable-window-frac")
 	f.IntVar(&flagWorkingSet, "working-set-tokens", 0, "hold the assembled prompt near this many TOKENS regardless of --ctx, by bounding the compaction trigger (0 ⇒ built-in 32768, negative ⇒ disabled: the --compact-trigger-frac fraction alone)")
+	f.BoolVar(&flagRunTokenBudget, "run-token-budget", false, "opt in to the computed run token ceiling: with --max-tokens 0, derive a ceiling from the context window that bounds UNPRODUCTIVE spend (tokens since the last file change). Off by default (Pi parity); a read-only review is never stopped by it")
 	f.BoolVar(&flagPiCompact, "pi-compact", false, "use Pi-style compaction: a reserve-token trigger (contextTokens > window - reserve), a keepRecentTokens cut point, and ONE structured LLM summary (same as KLOO_PI_COMPACT=1)")
 	f.IntVar(&flagCompactReserve, "compact-reserve-tokens", 0, "Pi compaction: headroom below the window at which compaction starts (0 ⇒ built-in 16384)")
 	f.IntVar(&flagCompactKeep, "compact-keep-recent-tokens", 0, "Pi compaction: recent tokens kept verbatim after the cut (0 ⇒ built-in 20000)")
@@ -628,6 +633,9 @@ func buildConfigFlagsFromCommand(cmd *cobra.Command, values configFlagValues) (c
 	}
 	if fs.Changed("working-set-tokens") {
 		flags.WorkingSetTokens = &values.WorkingSetTokens
+	}
+	if fs.Changed("run-token-budget") {
+		flags.RunTokenBudget = &values.RunTokenBudget
 	}
 	if fs.Changed("pi-compact") {
 		flags.PiCompact = &values.PiCompact
@@ -763,6 +771,7 @@ type configFlagValues struct {
 	UsableWindowFrac     float64
 	CompactTriggerFrac   float64
 	WorkingSetTokens     int
+	RunTokenBudget       bool
 	PiCompact            bool
 	CompactReserveTokens int
 	CompactKeepRecent    int
@@ -805,7 +814,7 @@ func addConfigFlags(f *pflag.FlagSet, v *configFlagValues) {
 	f.StringVar(&v.Mode, "mode", config.DefaultMode, "run mode (auto|manual)")
 	f.StringVar(&v.Profile, "profile", "", "path to the profile JSON; when unset kloo searches <workspace>/.kloo, ~/.kloo, ~/.config/kloo, ~/etc and /etc for kloo.json or profiles.json (see kloo doctor)")
 	f.IntVar(&v.MaxSteps, "max-steps", config.DefaultMaxSteps, "max autonomous steps")
-	f.IntVar(&v.MaxTokens, "max-tokens", config.DefaultMaxTokens, "cap CUMULATIVE tokens for the run (0 ⇒ computed from the context window, the default; negative ⇒ unbounded)")
+	f.IntVar(&v.MaxTokens, "max-tokens", config.DefaultMaxTokens, "cap CUMULATIVE tokens for the run (0 ⇒ unbounded, the default; negative ⇒ unbounded; a positive number is a hard cap)")
 	f.IntVar(&v.MaxOutputTokens, "max-output-tokens", 0, "PER-REQUEST completion cap sent as max_tokens (0 ⇒ NOT SENT, the default; negative ⇒ computed)")
 	f.BoolVar(&v.NoFinalAnswer, "no-final-answer", false, "do not make a closing tool-free call for an answer when a budget or rail cuts the run short")
 	f.BoolVar(&v.NoChatGate, "no-chat-gate", false, "disable the interactive conversational gate (the extra no-tools classifier call before each run; it answers chit-chat without launching work)")
@@ -817,6 +826,7 @@ func addConfigFlags(f *pflag.FlagSet, v *configFlagValues) {
 	f.Float64Var(&v.UsableWindowFrac, "usable-window-frac", 0, "fraction of --ctx usable as PROMPT (0 ⇒ built-in 0.80)")
 	f.Float64Var(&v.CompactTriggerFrac, "compact-trigger-frac", 0, "fraction of the usable window at which compaction starts (0 ⇒ built-in 0.70)")
 	f.IntVar(&v.WorkingSetTokens, "working-set-tokens", 0, "hold the assembled prompt near this many TOKENS regardless of --ctx, by bounding the compaction trigger (0 ⇒ built-in 32768, negative ⇒ disabled: the --compact-trigger-frac fraction alone)")
+	f.BoolVar(&v.RunTokenBudget, "run-token-budget", false, "opt in to the computed run token ceiling (bounds UNPRODUCTIVE spend; off by default — Pi parity)")
 	f.BoolVar(&v.PiCompact, "pi-compact", false, "use Pi-style compaction (reserve-token trigger + keepRecentTokens cut + structured LLM summary)")
 	f.IntVar(&v.CompactReserveTokens, "compact-reserve-tokens", 0, "Pi compaction: headroom below the window at which compaction starts (0 ⇒ built-in 16384)")
 	f.IntVar(&v.CompactKeepRecent, "compact-keep-recent-tokens", 0, "Pi compaction: recent tokens kept verbatim after the cut (0 ⇒ built-in 20000)")
