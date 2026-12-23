@@ -31,8 +31,11 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 	// --events / --mode json: out IS the JSONL event stream, and the human log
 	// (startup lines, step counters, the report) goes to io.Discard so no prose
 	// line is ever interleaved into the machine stream. The stream is a view of
-	// the loop hooks below — the same hooks the human log uses.
+	// the loop hooks below — the same hooks the human log uses. rawOut keeps the
+	// real writer so --json / --benchmark's KLOO_RESULT_JSON line still reaches
+	// stdout (docs: --events and --json are independent).
 	var events *agent.EventWriter
+	rawOut := out
 	if cfg.Events {
 		events = agent.NewEventWriter(out)
 		out = io.Discard
@@ -307,7 +310,7 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 	memoryStore(ctx, cfg, mcpMgr, cwd, task, summary, rep, writerLogf(out))
 	if cfg.JSONSummary || cfg.BenchmarkMode {
 		withFilesChanged(&summary, ws.Root(), rep) // B3: changed-file accounting for the JSON
-		printRunSummaryJSON(out, summary)
+		printRunSummaryJSON(rawOut, summary)
 	}
 	if events != nil {
 		events.Result(eventResult(summary, rep))

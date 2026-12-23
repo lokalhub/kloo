@@ -120,6 +120,72 @@ func TestHeadlessEventsEmitsJSONLStream(t *testing.T) {
 	}
 }
 
+// TestHeadlessEventsAndJSONCoexist pins the documented independence of --events
+// and --json: the JSONL event stream AND the KLOO_RESULT_JSON summary line both
+// reach stdout (the summary is NOT swallowed by the event stream's io.Discard).
+// Tester FAILED PR-017 on this: printRunSummaryJSON wrote to the discarded out.
+func TestHeadlessEventsAndJSONCoexist(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "answer.txt"), []byte("wrong\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	srv := llmtest.Sequence(t,
+		llmtest.Mock{Body: writeAnswerStream(t, "right\n"), SSE: true},
+		llmtest.Mock{Body: finishStream(t, "all done"), SSE: true},
+	)
+	cfg := config.Config{
+		Endpoint: srv.URL + "/v1", Model: "test-model", ToolFormat: config.DefaultToolFormat,
+		MaxSteps: 10, ChurnRounds: 10, MaxContextTokens: 8000, MaxTokens: 200000, MaxWallClockSeconds: 600,
+		Events: true, JSONSummary: true,
+	}
+	var out strings.Builder
+	if err := defaultRunHeadless(cfg, "write the answer", "true", lintOpts{}, &out); err != nil {
+		t.Fatalf("headless events+json run failed: %v\n%s", err, out.String())
+	}
+	got := out.String()
+
+	// Every non-summary line is a JSON event, and the summary line is present.
+	var summaryLine string
+	for _, line := range strings.Split(got, "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "" {
+			continue
+		}
+		if strings.HasPrefix(trim, "KLOO_RESULT_JSON ") {
+			summaryLine = strings.TrimPrefix(trim, "KLOO_RESULT_JSON ")
+			continue
+		}
+		var e agent.Event
+		if err := json.Unmarshal([]byte(trim), &e); err != nil || e.Type == "" {
+			t.Fatalf("unexpected non-event line in --events --json output: %q", trim)
+		}
+	}
+	if summaryLine == "" {
+		t.Fatalf("--events dropped the KLOO_RESULT_JSON line (--events and --json must be independent):\n%s", got)
+	}
+	var s runSummary
+	if err := json.Unmarshal([]byte(summaryLine), &s); err != nil {
+		t.Fatalf("KLOO_RESULT_JSON invalid: %v\n%s", err, summaryLine)
+	}
+	if s.Model != "test-model" || !s.Success || s.Reason != string(agent.ReasonSuccess) {
+		t.Fatalf("summary line wrong: %+v", s)
+	}
+	// The result event is still present too (strip the summary line first).
+	var eventOnly strings.Builder
+	for _, line := range strings.Split(got, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "KLOO_RESULT_JSON ") {
+			eventOnly.WriteString(line + "\n")
+		}
+	}
+	evs := streamEvents(t, eventOnly.String())
+	last := evs[len(evs)-1]
+	if last.Type != "result" || last.Result == nil || !last.Result.Success {
+		t.Fatalf("result event wrong with --json on: %+v", last)
+	}
+}
+
 // Without --events the output is the human log — no JSON event lines.
 func TestHeadlessWithoutEventsKeepsHumanOutput(t *testing.T) {
 	dir := t.TempDir()
