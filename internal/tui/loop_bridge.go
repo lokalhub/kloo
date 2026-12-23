@@ -1073,16 +1073,17 @@ func reportFor(rep *agent.Report, maxTokens int) reportMsg {
 		return reportMsg{Reason: "error", Detail: "no report"}
 	}
 	msg := reportMsg{
-		Reason:     string(rep.Reason),
-		Steps:      rep.Steps,
-		Tokens:     rep.TokensUsed,
-		MaxTokens:  maxTokens,
-		Elapsed:    rep.Elapsed.Round(1e9).String(),
-		VerifyCmd:  rep.FinalVerify.Command,
-		VerifyExit: rep.FinalVerify.ExitCode,
-		RolledBack: rep.RolledBack,
-		Summary:    rep.Summary,
-		Rails:      railSummary(rep.RailFires),
+		Reason:          string(rep.Reason),
+		Steps:           rep.Steps,
+		Tokens:          rep.TokensUsed,
+		MaxTokens:       maxTokens,
+		Elapsed:         rep.Elapsed.Round(1e9).String(),
+		VerifyCmd:       rep.FinalVerify.Command,
+		VerifyExit:      rep.FinalVerify.ExitCode,
+		RolledBack:      rep.RolledBack,
+		Summary:         rep.Summary,
+		SummarySalvaged: rep.SummarySalvaged,
+		Rails:           railSummary(rep.RailFires),
 	}
 	switch {
 	case rep.Err != nil:

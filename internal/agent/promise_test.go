@@ -30,8 +30,7 @@ func (runFailsTool) Invoke(ctx context.Context, c tools.Call) (tools.Result, err
 func TestPromiseRailRecoversAfterFailingCommand(t *testing.T) {
 	srv := llmtest.Sequence(t,
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"run_command", map[string]any{"command": "npm start"}})}, // fails (exit 1)
-		llmtest.Mock{Body: proseResp(t, "The simulation did not start; npm start is not configured.")},    // gives up in prose (no promise words)
-		llmtest.Mock{Body: proseResp(t, "The simulation did not start; npm start is not configured.")},    // act() re-prompt: still prose → ErrNoToolCall → recovery nudge
+		llmtest.Mock{Body: proseResp(t, "The simulation did not start; npm start is not configured.")},    // gives up in prose (no promise words) → ErrNoToolCall on the FIRST prose turn now (ISSUE-026)
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"read_file", map[string]any{"path": "package.json"}})},   // recovers (acts)
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"finish", map[string]any{"summary": "inspected scripts"}})},
 	)
@@ -67,8 +66,7 @@ func TestPromiseRailRecoversAfterFailingCommand(t *testing.T) {
 // before it surfaces ErrNoToolCall.
 func TestPromiseRailRescuesNarratedAction(t *testing.T) {
 	srv := llmtest.Sequence(t,
-		llmtest.Mock{Body: proseResp(t, "Let me run the worker simulation")},                         // initial prose
-		llmtest.Mock{Body: proseResp(t, "Let me run the worker simulation now")},                     // act() re-prompt: still prose → ErrNoToolCall → nudge
+		llmtest.Mock{Body: proseResp(t, "Let me run the worker simulation")},                         // initial prose → ErrNoToolCall on the FIRST prose turn now (ISSUE-026)
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"read_file", map[string]any{"path": "worker.ts"}})}, // model ACTS (emits a real call) → reset
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"finish", map[string]any{"summary": "ran it"}})},    // done
 	)
@@ -103,14 +101,15 @@ func TestPromiseRailRescuesNarratedAction(t *testing.T) {
 
 // TestPromiseRailBoundedForPureNarrator: a model that ONLY ever narrates ("let me
 // check…") and never acts is nudged up to the limit, then the run accepts the calm
-// answered-stop — the rail rescues, it doesn't spin forever. With limit=2 and two
-// prose mocks per episode, the run stops on the 3rd episode (6 mocks).
+// answered-stop — the rail rescues, it doesn't spin forever. A clean prose reply
+// now reaches ErrNoToolCall on the FIRST prose turn (act() no longer re-prompts it
+// with the malformed-call corrective — ISSUE-026), so each episode costs ONE mock.
 func TestPromiseRailBoundedForPureNarrator(t *testing.T) {
 	p := func() llmtest.Mock { return llmtest.Mock{Body: proseResp(t, "Let me check the config")} }
 	srv := llmtest.Sequence(t,
-		p(), p(), // episode 1 → nudge 1
-		p(), p(), // episode 2 → nudge 2
-		p(), p(), // episode 3 → limit reached → answered
+		p(), // episode 1 → nudge 1
+		p(), // episode 2 → nudge 2 (same prose; duplicate guard allows the nudge that is still owed)
+		p(), // episode 3 → limit reached → answered
 	)
 	loop, _ := newLoop(t, srv, nil, &stubBudget{tripAt: 100}, &stubChurn{})
 	loop.PromiseNudgeLimit = 2 // tight for the test

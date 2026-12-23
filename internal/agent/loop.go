@@ -1002,6 +1002,13 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 		lastToolErrorText  string
 		failedActionNudged bool
 
+		// lastProseAnswer is the normalized text of the last ErrNoToolCall prose reply.
+		// When the model re-emits the SAME answer after a nudge, it is repeating its
+		// final answer, not promising or confirming anything — the nudges must stop
+		// and the run must accept it as answered (ISSUE-026: the same 'here is what
+		// I found' reply was shown once per nudge, ~5 times).
+		lastProseAnswer string
+
 		// railFires tallies each SOFT rail that injected a corrective this run, copied
 		// into Report.RailFires at finish (nil when empty). Makes self-corrections
 		// observable in the summary/JSON. recordRail bumps a name's count.
@@ -1341,6 +1348,34 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 			}
 			if errors.Is(err, ErrNoToolCall) {
 				l.observeUsage(usage)
+				// The model re-emitted the SAME prose answer it already gave (normalized
+				// compare). That is a restatement of its final answer, not a promise or
+				// a confirmation. Each rail below fires at most once per distinct
+				// answer (the promise nudge is bounded by promiseNudges, the other two
+				// are one-shot), so a model that just repeats itself must NOT be nudged
+				// again by a rail that already fired on that answer — that is the ~5x
+				// duplicate-answer bug (ISSUE-026: the same 'here is what I found' reply
+				// was streamed once per rail). Once a duplicate answer arrives, only
+				// rails that have not yet had their one shot may fire; when none is
+				// owed, stop and accept the answer already shown.
+				duplicateAnswer := false
+				if prev := normalizeProseAnswer(lastProseAnswer); prev != "" && prev == normalizeProseAnswer(msg.Content) {
+					duplicateAnswer = true
+				}
+				lastProseAnswer = msg.Content
+				promiseOwed := (promisesToAct(msg.Content) || lastActionFailed) && promiseNudges == 0
+				confirmOwed := (everActed || step > 1) && !confirmFinishNudged && !(lastVerify.Passed && edited)
+				noEditOwed := step > 1 && !l.isSubagent && !noEditFinishNudged && !finishClaimNudged &&
+					!edited && len(editedPaths) == 0 && changeRailsApply(task, mayWrite)
+				if duplicateAnswer && !promiseOwed && !confirmOwed && !noEditOwed {
+					return finish(ReasonAnswered, nil, nil, nil)
+				}
+				if duplicateAnswer {
+					// A rail still owed its one shot may fire, but the promise rail's
+					// multi-shot budget is spent on a repeated answer: restating the
+					// same promise is not new information to act on.
+					promiseNudges = l.promiseNudgeLimit()
+				}
 				// Promised-but-didn't-act rail: the model narrated a NEXT action ("let me
 				// run X", "I'll check Y") but emitted no tool call, so nothing ran — the
 				// pattern behind a run that keeps stopping as `answered` mid-task. Rather
@@ -1750,6 +1785,9 @@ func (l *Loop) Run(ctx context.Context, task string) (*Report, error) {
 		}
 		if !lastActionFailed {
 			promiseNudges = 0
+			// A successful action starts a new episode: a later prose answer is
+			// new information, not a repeat of one given before the action.
+			lastProseAnswer = ""
 		}
 
 		// A real action (command / edit / write — anything but a read) dispatched
@@ -3024,6 +3062,20 @@ func (l *Loop) act(ctx context.Context, task string, convo []llm.Message, lastVe
 				}
 			}
 		}
+		// A clean PROSE reply (parse succeeded, zero calls) is a conversational
+		// answer, not a malformed tool call. Re-prompting it with the adapter's
+		// "respond with exactly ONE tool_call" corrective asked a question the model
+		// had already answered — and because the retry is streamed to the UI too,
+		// the same answer was shown once per retry (up to maxMalformedRecoveries
+		// copies) before ErrNoToolCall even surfaced to the rails. Return on the
+		// FIRST prose turn and let the ErrNoToolCall rails upstream decide whether
+		// to nudge (promise/confirm/no-edit) or stop as answered.
+		if perr == nil && len(calls) == 0 {
+			if terr := runawayThinkingError(msg); terr != nil {
+				return tools.Call{}, nil, usage, msg, terr
+			}
+			return tools.Call{}, nil, usage, msg, ErrNoToolCall
+		}
 		// Corrective re-prompts. A model that emits a MALFORMED tool call is trying to
 		// act and botching the syntax — the most common failure mode on a small local
 		// model, and the one kloo punished hardest: one strike and the run died as an
@@ -3795,6 +3847,14 @@ var promiseVerbs = []string{
 // live: dsv4 wrote ```bash … lokal mp deploy …``` and stopped). Used by the
 // promised-but-didn't-act rail to nudge the model to emit the call before the run
 // accepts the calm answered-stop.
+// normalizeProseAnswer reduces a prose reply to a comparable form: lower-cased,
+// whitespace collapsed to single spaces. Two nudged replies that differ only in
+// casing/punctuation-whitespace are the SAME answer, and re-showing them is the
+// duplicate-answer bug (ISSUE-026).
+func normalizeProseAnswer(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(s))), " ")
+}
+
 func promisesToAct(content string) bool {
 	if strings.Contains(content, "```") { // wrote a command/code block but never called a tool
 		return true
