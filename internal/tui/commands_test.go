@@ -6,12 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/lokalhub/kloo/internal/agent"
 	"github.com/lokalhub/kloo/internal/configtest"
 	"github.com/lokalhub/kloo/internal/llm"
+	"github.com/lokalhub/kloo/internal/session"
+	"github.com/lokalhub/kloo/internal/tools"
 )
 
 // gaugeRunner is a Runner that reports a fixed ContextGauge, so /context can be
@@ -641,5 +644,54 @@ func TestHeaderReadsRunnerLive(t *testing.T) {
 	}
 	if contains(v, "stale-cache") {
 		t.Errorf("header should not show the stale cached name:\n%s", v)
+	}
+}
+
+// TestSlashRenameRealRunnerNameDistinctFromID exercises the REAL path (LoopRunner
+// + session.Store.SetName), not a fake: /rename sets a name while the session id
+// (the file name) stays the same, the store persists the name, and the header
+// shows the name (never a stale cache) while SessionID still returns the id.
+func TestSlashRenameRealRunnerNameDistinctFromID(t *testing.T) {
+	root := t.TempDir()
+	ws, err := tools.NewWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := session.NewStore(root)
+	sess := &session.Session{ID: "20260101-120000", Title: "t", Created: time.Now(), Updated: time.Now()}
+	if err := store.Save(sess); err != nil {
+		t.Fatal(err)
+	}
+	loop := &agent.Loop{
+		Client:        proseClient{},
+		Adapter:       tools.NativeFCAdapter{},
+		Registry:      tools.NewRegistry(),
+		Root:          root,
+		ContextTokens: 8000,
+		System:        "you are kloo",
+	}
+	r := NewLoopRunner(loop, ws, 0).WithSession(store, sess)
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	m = typeAndEnter(m, "/rename kloo-lokal")
+
+	if r.SessionID() != "20260101-120000" {
+		t.Errorf("rename must keep the session id (file name), got %q", r.SessionID())
+	}
+	if r.SessionLabel() != "kloo-lokal" {
+		t.Errorf("SessionLabel = %q, want kloo-lokal", r.SessionLabel())
+	}
+	persisted, err := store.Load("20260101-120000")
+	if err != nil {
+		t.Fatalf("Load by id after rename: %v", err)
+	}
+	if persisted.Name != "kloo-lokal" {
+		t.Errorf("persisted Name = %q, want kloo-lokal", persisted.Name)
+	}
+	v := m.View()
+	if !contains(v, "kloo-lokal") {
+		t.Errorf("header should show the name after /rename:\n%s", v)
+	}
+	if !contains(v, "session renamed") || !contains(v, "20260101-120000") {
+		t.Errorf("/rename output should show the old id and the new label:\n%s", v)
 	}
 }
