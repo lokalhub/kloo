@@ -263,6 +263,12 @@ hint from overlapping even at 80×24.
   session; `/fork` creates a new session from an earlier user message (drops
   everything after it). The original is untouched; the new session becomes the
   current one. See **[sessions.md](sessions.md#branching-clone-and-fork)**.
+- `/new` — **start a fresh session** without restarting kloo (Pi parity; the
+  in-session counterpart of `kloo --new`): new id, empty transcript and empty
+  model-facing carry, the visible conversation cleared back to the splash. The
+  next task is the first turn of a new conversation; the session you left stays
+  on disk and is still resumable with `kloo --resume <label>`. Refused while a
+  run is active. See **[sessions.md](sessions.md#starting-fresh-new)**.
 - `/skills`, `/prompts`, `/help` — list loaded skills, prompt templates, and all
   commands (including prompt templates as `/<name>`). Prompt templates are `.md`
   files in `~/.kloo/prompts/` or `<cwd>/.kloo/prompts/` that expand `$1`, `$@`,

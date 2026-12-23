@@ -113,4 +113,12 @@ type Runner interface {
 	// conversation as it will be saved), for /clone and /fork to re-render the
 	// TUI after switching to a new branch. A runner with no session returns nil.
 	SessionTranscript() []session.DisplayItem
+
+	// NewSession starts a FRESH session in the same workspace — new id, empty
+	// transcript, empty model-facing carry — and makes it the current one, so
+	// the next task is the first turn of a new conversation without restarting
+	// kloo. It is the /new command: the in-session counterpart of `kloo --new`.
+	// The session left behind is left untouched on disk. Returns the new
+	// session's label.
+	NewSession() (string, error)
 }

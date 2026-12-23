@@ -107,6 +107,33 @@ kloo export --format html        # force a format (overrides the extension)
 kloo export -o out.html          # explicit destination
 ```
 
+## Starting fresh: `/new`
+
+`/new` inside the TUI starts a **fresh session without restarting kloo** — Pi
+parity for `/new`, and the in-session counterpart of `kloo --new`:
+
+```
+/new
+new session: 20260622-173701  (was kloo-lokal)
+  starting fresh — the previous session is still saved; resume it with:  kloo --resume kloo-lokal
+```
+
+The new session gets a new id (collision-free: the same clock id plus a `-2`,
+`-3`, … suffix if one is already taken), an empty transcript and an empty
+model-facing carry, and the visible conversation is cleared back to the splash.
+The next task you submit is the **first turn of a new conversation**: the model
+is not seeded with the session you just left (its `SessionHistory` and last
+prompt gauge are cleared too, so `/context` reports the new session, not the
+old one's occupancy).
+
+The session you left is **not deleted or modified** — its file stays exactly as
+the last run wrote it, so it can still be resumed with `kloo --resume <label>`.
+The fresh session is not written until its first run completes (the same as a
+fresh launch: a `/new` with no task leaves no clutter); it inherits the
+workspace settings (verify/lint) and the model triple from the session being
+left. `/new` is refused while a run is active (press Esc first) — a run owns the
+shared loop's hooks.
+
 ## Branching: `/clone` and `/fork`
 
 Two commands let you branch a conversation without losing the original. Both

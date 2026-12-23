@@ -75,7 +75,7 @@ kloo also remembers the conversation **across runs and restarts**, per workspace
 so follow-ups ("what's the issue?", "continue") resume with context. Sessions live
 in `{workspace}/.kloo/sessions/` (git-ignored automatically). Each `kloo` launch
 starts a **fresh** session; on exit it prints the session id so you can reopen it
-with `--resume <name-or-id>` (name it with `/rename`, list with `kloo sessions` or a bare `--resume`, export with `/export` or `kloo export`, branch with `/clone` and `/fork`). See **[docs/sessions.md](docs/sessions.md)**.
+with `--resume <name-or-id>` (name it with `/rename`, list with `kloo sessions` or a bare `--resume`, export with `/export` or `kloo export`, branch with `/clone` and `/fork`, start over in-session with `/new`). See **[docs/sessions.md](docs/sessions.md)**.
 
 kloo is also an **MCP client**: declare external [MCP](https://modelcontextprotocol.io)
 servers in your profile and their tools join the vocabulary as namespaced

@@ -150,6 +150,27 @@ func ForkSessionWithID(src *Session, at int, now time.Time, id string) (*Session
 	return child, nil
 }
 
+// NewSession makes a FRESH, empty session in the same workspace — the /new
+// command: a new id (the store-aware caller passes FreshID so it cannot collide
+// with the session just left behind), no transcript, no model-facing carry, no
+// parent. The workspace-scoped settings that make a session a kloo session in
+// this project — verify/lint and the model triple — are inherited from the
+// session being left, so a fresh session does not silently lose the project's
+// verify command or the model the user switched to. It is NOT saved here; the
+// caller attaches it to the runner and the first run persists it (a /new with
+// no run leaves no clutter, the same as a fresh launch).
+func NewSession(src *Session, now time.Time, id string) *Session {
+	sess := &Session{ID: id, Created: now, Updated: now}
+	if src != nil {
+		sess.Model = src.Model
+		sess.Provider = src.Provider
+		sess.Endpoint = src.Endpoint
+		sess.Verify = src.Verify
+		sess.Lint = src.Lint
+	}
+	return sess
+}
+
 // messagesFromTranscript maps display items to the model-facing carry: user
 // items become user messages, assistant/tool items become assistant messages
 // (a one-line tool summary is what the model saw as its own turn). Empty text

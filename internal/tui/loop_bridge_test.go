@@ -57,6 +57,8 @@ func (r *blockingRunner) ForkPoints() []session.ForkPoint { return nil }
 
 func (r *blockingRunner) SessionTranscript() []session.DisplayItem { return nil }
 
+func (r *blockingRunner) NewSession() (string, error) { return "", nil }
+
 // recordingRunner captures the model passed to Start (over a channel so the test
 // can read it without racing the run goroutine).
 type recordingRunner struct{ got chan string }
@@ -90,6 +92,8 @@ func (r *recordingRunner) ForkSession(int) (string, error) { return "", nil }
 func (r *recordingRunner) ForkPoints() []session.ForkPoint { return nil }
 
 func (r *recordingRunner) SessionTranscript() []session.DisplayItem { return nil }
+
+func (r *recordingRunner) NewSession() (string, error) { return "", nil }
 
 type runtimeClient struct {
 	endpoint string

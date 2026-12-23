@@ -43,6 +43,8 @@ func (noopRunner) ForkPoints() []session.ForkPoint { return nil }
 
 func (noopRunner) SessionTranscript() []session.DisplayItem { return nil }
 
+func (noopRunner) NewSession() (string, error) { return "", nil }
+
 // activeModel builds a sized, RUNNING model with a task, a pinned summary, and a
 // few activity entries — the C8 active-run state used by the frame goldens.
 func activeModel(t *testing.T, w, h int) Model {

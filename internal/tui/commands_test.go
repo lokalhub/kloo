@@ -48,6 +48,8 @@ func (r gaugeRunner) ForkPoints() []session.ForkPoint { return nil }
 
 func (r gaugeRunner) SessionTranscript() []session.DisplayItem { return nil }
 
+func (r gaugeRunner) NewSession() (string, error) { return "", nil }
+
 // typeAndEnter types a line into the input and presses Enter.
 func typeAndEnter(m Model, line string) Model {
 	m = apply(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(line)})
@@ -529,9 +531,11 @@ func TestSlashContextNoRunner(t *testing.T) {
 // and never changes), and SessionLabel returns name-else-id.
 type renameRunner struct {
 	gaugeRunner
-	id   string
-	name string
-	err  error
+	id       string
+	name     string
+	err      error
+	newCalls int
+	newErr   error
 }
 
 func (r *renameRunner) RenameSession(newName string) (string, error) {
@@ -549,6 +553,19 @@ func (r *renameRunner) SessionLabel() string {
 		return r.name
 	}
 	return r.id
+}
+
+// NewSession mints a fresh id (a new session, no name) so /new can be exercised
+// without a store; the fake records the call count so a test can prove the
+// command reached the runner exactly once.
+func (r *renameRunner) NewSession() (string, error) {
+	r.newCalls++
+	if r.newErr != nil {
+		return r.SessionLabel(), r.newErr
+	}
+	r.id = "new-session-id"
+	r.name = ""
+	return r.SessionLabel(), nil
 }
 
 // TestSlashRenameSetsSessionName: /rename <name> gives the session a name

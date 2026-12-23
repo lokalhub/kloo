@@ -36,6 +36,7 @@ var slashCommands = []slashCommand{
 	{name: "/export", desc: "export this session as JSONL/HTML"},
 	{name: "/clone", desc: "duplicate this session as a new branch", noArg: true},
 	{name: "/fork", desc: "branch this session from an earlier message"},
+	{name: "/new", desc: "start a fresh session", noArg: true},
 	{name: "/help", desc: "list commands and prompts", noArg: true},
 }
 

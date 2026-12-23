@@ -22,7 +22,7 @@ func (m Model) slashClone() Model {
 		return m.appendItem(infoItem{text: "/clone: " + oneLineErr(err)})
 	}
 	m.sessionName = label
-	m = m.replaceTranscript(m.runner.SessionTranscript())
+	m = m.resetStatus().replaceTranscript(m.runner.SessionTranscript())
 	return m.appendItem(infoItem{text: "session cloned: " + old + " → " + label +
 		"\n  the original is unchanged; continue in the clone with:  kloo --resume " + label})
 }
@@ -68,13 +68,86 @@ func (m Model) slashFork(arg string) Model {
 			break
 		}
 	}
-	m = m.replaceTranscript(m.runner.SessionTranscript())
+	m = m.resetStatus().replaceTranscript(m.runner.SessionTranscript())
 	msg := "session forked: " + old + " → " + label
 	if preview != "" {
 		msg += "\n  branch point: " + preview
 	}
 	msg += "\n  the original is unchanged; continue in the fork with:  kloo --resume " + label
 	return m.appendItem(infoItem{text: msg})
+}
+
+// slashNew starts a FRESH session without restarting kloo (/new — Pi parity;
+// the in-session counterpart of `kloo --new`). The runner mints a new id and
+// empties the transcript and the model-facing carry, the loop drops its carried
+// history and prompt gauge, and the visible conversation is cleared back to the
+// splash banner — so the next task is the first turn of a new conversation and
+// the model is not seeded with the one just left. The session being left stays
+// on disk untouched (resume it later with --resume <label>).
+//
+// A run in flight owns the shared Loop's hooks, so /new refuses while one is
+// active rather than racing it; the user presses Esc first (the same rule a
+// second task submission follows). With no runner attached it is a clear
+// notice, not a panic.
+func (m Model) slashNew() Model {
+	if m.runner == nil {
+		return m.appendItem(infoItem{text: "/new: no session attached — nothing to reset"})
+	}
+	if m.running || m.abandoned {
+		return m.appendItem(infoItem{text: "/new: a run is still active — press Esc to interrupt it first, then /new"})
+	}
+	old := m.sessionLabel()
+	label, err := m.runner.NewSession()
+	if err != nil {
+		return m.appendItem(infoItem{text: "/new: " + oneLineErr(err) + "\n  session is still " + old})
+	}
+	m.sessionName = label
+	m = m.clearTranscript().resetStatus()
+	msg := "new session: " + label
+	if old != "" {
+		msg += "  (was " + old + ")"
+	}
+	msg += "\n  starting fresh — the previous session is still saved; resume it with:  kloo --resume " + old
+	return m.appendItem(infoItem{text: msg})
+}
+
+// clearTranscript empties the visible conversation for /new and shows the
+// splash banner again, the same way a fresh launch opens. Unlike
+// replaceTranscript (which re-renders a branch), there is nothing to replay:
+// the new session has no turns yet. The banner is the boundary line so the
+// screen visibly belongs to a new session rather than looking like a cleared
+// buffer.
+func (m Model) clearTranscript() Model {
+	m.transcript = nil
+	m.streamIdx = -1
+	m.latestSummary = ""
+	m.activityLog = nil
+	m.userRequest = ""
+	m.activity = ""
+	if m.vpReady {
+		m.vp.SetContent("")
+		m.vp.GotoBottom()
+	}
+	return m.appendItem(infoItem{text: renderBrandBanner(m.version, localeSupportsUTF8(m.getenv))})
+}
+
+// resetStatus clears the per-conversation header figures (context gauge, step,
+// token spend, compaction count) when /new, /clone or /fork switches to a
+// different conversation. Those counters describe the session being left; left
+// in place they keep rendering its pressureSegment ("compacting history",
+// "context 92% full") and verbose step/tok/⟲N on the header of a conversation
+// that has no turns yet. Model, provider, effort, maxSteps/maxTokens and mode
+// are configuration, not conversation state, and are kept.
+func (m Model) resetStatus() Model {
+	m.status.step = 0
+	m.status.tokens = 0
+	m.status.compactions = 0
+	m.status.ctxUsed = 0
+	m.status.ctxUsable = 0
+	m.status.ctxTrigger = 0
+	m.status.ctxFree = 0
+	m.status.ctxToCompact = 0
+	return m
 }
 
 // replaceTranscript swaps the visible conversation for the session's display

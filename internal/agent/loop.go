@@ -788,6 +788,29 @@ func boundedHistory(convo []llm.Message, max int) []llm.Message {
 	return out
 }
 
+// ResetForNewSession clears the per-conversation state a reused Loop carries
+// between runs so the next task starts a FRESH session — the TUI's /new
+// command, which keeps one Loop for the whole process. Run already resets the
+// per-RUN counters (Budget, Churn, re-prefill accounting); what it does NOT
+// reset is the state that describes the CONVERSATION: the carried
+// SessionHistory (prior turns), the last assembled prompt's gauge (so /context
+// does not report the old session's occupancy as the new one's), and the
+// manual-compaction latch. Without this, a task submitted after /new would
+// still be seeded with the previous session's history and the model would
+// answer the new session from the old one's context.
+//
+// The loop's configuration (System, Model, Registry, Memory, ...) is left
+// untouched: /new starts a fresh conversation, not a fresh kloo.
+func (l *Loop) ResetForNewSession() {
+	if l == nil {
+		return
+	}
+	l.SessionHistory = nil
+	l.ManualCompact = false
+	l.piManualPending = false
+	l.lastGauge = ContextGauge{}
+}
+
 // Run drives the loop to a terminal Report. The error return is reserved for a
 // programming/setup failure (e.g. a missing dependency); ordinary run outcomes
 // (including failures) are carried in the Report, never as an error.
