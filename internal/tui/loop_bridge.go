@@ -57,6 +57,11 @@ type LoopRunner struct {
 	// skillsLoaded, when set, records the count of advertised skills after a
 	// reload, so Report.SkillsLoaded keeps agreeing with the prompt.
 	skillsLoaded func([]skills.Skill) int
+	// tokensSpent is the cumulative token spend of the runs in this launch, summed
+	// from each run's Report.TokensUsed, for /session. It is not persisted: the
+	// session file records no token total (pre-existing sessions load without
+	// one), so /session reports what THIS launch measured and says so when 0.
+	tokensSpent int
 }
 
 // runMemo is the previous run in the form a resume needs: what was asked, what the
@@ -267,6 +272,40 @@ func (r *LoopRunner) SessionTranscript() []session.DisplayItem {
 		return nil
 	}
 	return append([]session.DisplayItem(nil), r.sess.Transcript...)
+}
+
+// SessionInfo returns a read-only snapshot of the current session for /session:
+// id, name, model, run/message/transcript counts and the token spend measured
+// this launch. ok is false when no session is attached.
+func (r *LoopRunner) SessionInfo() (SessionInfo, bool) {
+	if r == nil || r.sess == nil {
+		return SessionInfo{}, false
+	}
+	s := r.sess
+	return SessionInfo{
+		ID:         s.ID,
+		Name:       s.Name,
+		Label:      s.Label(),
+		Title:      s.Title,
+		Model:      s.Model,
+		Provider:   s.Provider,
+		Runs:       s.Runs,
+		Messages:   len(s.Messages),
+		Transcript: len(s.Transcript),
+		TokensUsed: r.tokensSpent,
+		HasTokens:  r.tokensSpent > 0,
+		ParentID:   s.ParentID,
+		Created:    formatSessionTime(s.Created),
+		Updated:    formatSessionTime(s.Updated),
+	}, true
+}
+
+// formatSessionTime renders a session timestamp for /session, or "" when unset.
+func formatSessionTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format("2006-01-02 15:04")
 }
 
 // ForkPoints lists the current session's user messages as /fork branch points.
@@ -561,6 +600,7 @@ func (r *LoopRunner) Start(ctx context.Context, task string, runtime RuntimeConf
 	flushProse() // the final turn's answer (prose with no trailing tool call)
 	if rep != nil {
 		r.lastRun = &runMemo{task: task, log: disp, rep: rep}
+		r.tokensSpent += rep.TokensUsed
 		r.session = capSession(append(r.session, sessionRecap(task, rep)))
 		if r.sess != nil {
 			r.sess.Transcript = capDisplay(append(r.sess.Transcript, disp...))

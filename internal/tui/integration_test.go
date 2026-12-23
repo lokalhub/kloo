@@ -54,6 +54,8 @@ func (r *scriptRunner) SessionTranscript() []session.DisplayItem { return nil }
 
 func (r *scriptRunner) NewSession() (string, error) { return "", nil }
 
+func (r *scriptRunner) SessionInfo() (SessionInfo, bool) { return SessionInfo{}, false }
+
 // TestIntegrationFullRunFrame: a full synthetic run (stream → edit card →
 // run_command card → done) renders the integrated transcript + advanced status.
 func TestIntegrationFullRunFrame(t *testing.T) {

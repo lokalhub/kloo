@@ -1,0 +1,163 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/lokalhub/kloo/internal/agent"
+	"github.com/lokalhub/kloo/internal/config"
+	"github.com/lokalhub/kloo/internal/llm"
+	"github.com/lokalhub/kloo/internal/session"
+	"github.com/lokalhub/kloo/internal/tools"
+)
+
+// /session prints the current session's identity and statistics: id, name,
+// title, model, run count, message/transcript counts and token usage.
+func TestSlashSessionShowsInfoAndStats(t *testing.T) {
+	s := forkSampleSession()
+	s.Model = "qwen2.5-coder"
+	s.Provider = "lokal"
+	s.Messages = make([]llm.Message, 2)
+	r := &forkRunner{renameRunner: renameRunner{id: s.ID}, sess: s}
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+
+	m = typeAndEnter(m, "/session")
+	got := m.transcript[len(m.transcript)-1].(infoItem).text
+	for _, want := range []string{
+		"session: kloo-lokal",
+		"id: 20260622-130000",
+		"name: kloo-lokal",
+		"title: rework tabs",
+		"model: lokal/qwen2.5-coder",
+		"runs: 2",
+		"messages: 2",
+		"transcript: 6",
+		"tokens: none measured this launch",
+		"created: 2026-06-22 13:00",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("/session output missing %q:\n%s", want, got)
+		}
+	}
+	if m.running {
+		t.Error("/session must not start a run")
+	}
+}
+
+// A session with no /rename name shows the id as the label and omits the name
+// line; the model falls back to the active model when the session has none.
+func TestSlashSessionUnnamedSession(t *testing.T) {
+	s := forkSampleSession()
+	s.Name = ""
+	s.Model = ""
+	r := &forkRunner{renameRunner: renameRunner{id: s.ID}, sess: s}
+	m := sized(New(Config{Model: "active-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+
+	m = typeAndEnter(m, "/session")
+	got := m.transcript[len(m.transcript)-1].(infoItem).text
+	if !strings.Contains(got, "session: 20260622-130000") {
+		t.Errorf("unnamed session should label by id:\n%s", got)
+	}
+	if strings.Contains(got, "  name: ") {
+		t.Errorf("unnamed session should not print a name line:\n%s", got)
+	}
+	if !strings.Contains(got, "model: active-model") {
+		t.Errorf("session without a model should fall back to the active one:\n%s", got)
+	}
+}
+
+// /session with no runner attached, or a runner with no session, is a clear
+// notice, not a panic.
+func TestSlashSessionNoSession(t *testing.T) {
+	m := typeAndEnter(newSized(), "/session")
+	if !contains(m.transcript[len(m.transcript)-1].(infoItem).text, "no session attached") {
+		t.Errorf("/session without a runner should say so")
+	}
+	r := &forkRunner{renameRunner: renameRunner{id: "x"}} // sess == nil
+	m = sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	m = typeAndEnter(m, "/session")
+	if !contains(m.transcript[len(m.transcript)-1].(infoItem).text, "no session attached") {
+		t.Errorf("/session with no session should say so")
+	}
+}
+
+// Through the REAL LoopRunner + Store: after a run, /session reports the run
+// count, the carried messages and the tokens measured this launch.
+func TestSlashSessionRealRunnerReportsTokens(t *testing.T) {
+	t.Setenv("KLOO_PI_COMPACT", "")
+	root := t.TempDir()
+	ws, err := tools.NewWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop := &agent.Loop{
+		Client:        proseClient{},
+		Adapter:       tools.NativeFCAdapter{},
+		Registry:      tools.NewRegistry(),
+		Root:          root,
+		ContextTokens: 8000,
+		System:        "you are kloo",
+		Budget:        agent.NewBudget(config.Config{MaxSteps: 5, MaxContextTokens: 8000}, nil),
+		Churn:         agent.NewChurnDetector(3),
+	}
+	store := session.NewStore(root)
+	now := time.Date(2026, 6, 22, 13, 0, 0, 0, time.UTC)
+	s := forkSampleSession()
+	s.Created, s.Updated = now, now
+	if err := store.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	r := NewLoopRunner(loop, ws, 0).WithSession(store, s)
+	r.now = func() time.Time { return now }
+	r.setSend(func(tea.Msg) {})
+
+	// Before any run this launch: no tokens measured.
+	info, ok := r.SessionInfo()
+	if !ok || info.HasTokens || info.TokensUsed != 0 || info.Runs != 2 {
+		t.Fatalf("pre-run SessionInfo = %+v ok=%v, want runs=2 and no tokens", info, ok)
+	}
+
+	r.Start(context.Background(), "say hi", RuntimeConfig{ContextTokens: 8000, NewClient: func(string, string, string) llm.LLMClient { return proseClient{} }}, ModeAuto, nil, nil)
+
+	info, ok = r.SessionInfo()
+	if !ok {
+		t.Fatal("SessionInfo should be ok after a run")
+	}
+	if info.Runs != 3 {
+		t.Errorf("runs after one run = %d, want 3", info.Runs)
+	}
+	if info.Messages == 0 || info.Transcript <= 6 {
+		t.Errorf("messages/transcript should grow after a run: %+v", info)
+	}
+	if !info.HasTokens || info.TokensUsed <= 0 {
+		t.Errorf("tokens spent should be recorded after a run: %+v", info)
+	}
+
+	// The rendered command shows the measured tokens, not the "none" placeholder.
+	m := sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	m = typeAndEnter(m, "/session")
+	got := m.transcript[len(m.transcript)-1].(infoItem).text
+	if !strings.Contains(got, "tokens: ") || strings.Contains(got, "none measured") {
+		t.Errorf("/session after a run should show measured tokens:\n%s", got)
+	}
+}
+
+// /session is in the slash-command catalogue and Enter in the menu runs it.
+func TestSlashSessionInMenuAndEnterRuns(t *testing.T) {
+	m := typeRunes(newSized(), "/ses")
+	if got := menuNames(m); len(got) != 1 || got[0] != "/session" {
+		t.Fatalf("/ses should filter to /session, got %v", got)
+	}
+	s := forkSampleSession()
+	r := &forkRunner{renameRunner: renameRunner{id: s.ID}, sess: s}
+	m = sized(New(Config{Model: "test-model", MaxSteps: 40, MaxTokens: 8000, Runner: r}), tw, th)
+	m = typeRunes(m, "/session")
+	m = apply(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.transcript[len(m.transcript)-1].(infoItem).text, "session: kloo-lokal") {
+		t.Errorf("Enter on /session in the menu did not run it")
+	}
+}
