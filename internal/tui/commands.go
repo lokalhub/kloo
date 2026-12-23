@@ -551,6 +551,11 @@ type ReloadContextResult struct {
 	SkillDiag  []skills.Diagnostic
 	Prompts    []prompts.Prompt
 	PromptDiag []prompts.Diagnostic
+	// Trust is the project-trust state re-resolved at reload time (trust.go):
+	// TrustStateUntrusted when the project still has withheld resources, so the
+	// user is asked again; TrustStateTrusted when the reload now loads them;
+	// "" when the project has no project resources (or the closure did not say).
+	Trust string
 }
 
 // slashReload re-discovers skills and prompt templates and re-resolves the
@@ -594,7 +599,19 @@ func (m Model) slashReload() Model {
 	if n := len(res.SkillDiag) + len(res.PromptDiag); n > 0 {
 		msg += fmt.Sprintf("\n  %d discovery warning(s) — see /skills and /prompts", n)
 	}
-	return m.appendItem(infoItem{text: msg})
+	m = m.appendItem(infoItem{text: msg})
+	// Trust may have changed since launch (the user trusted the project from
+	// this prompt, or ran `kloo trust` in another terminal): the reloaded lists
+	// above already reflect the new decision, and an untrusted project with
+	// resources still withheld gets the question again rather than silently
+	// staying empty.
+	switch res.Trust {
+	case TrustStateUntrusted:
+		m = m.startTrustPrompt(m.trustDir, m.trustRespond)
+	case TrustStateTrusted:
+		m = m.appendItem(infoItem{text: "project trusted — its skills and prompts are loaded"})
+	}
+	return m
 }
 
 // reloadContextRunner is the optional seam a Runner implements to refresh the

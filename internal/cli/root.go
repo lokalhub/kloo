@@ -181,6 +181,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 		flagAllowEnv         []string
 		flagSkills           []string
 		flagPrompts          []string
+		flagTrust            bool
 		flagJSON             bool
 		flagJSONOnly         bool
 		flagEvents           bool
@@ -356,6 +357,9 @@ func NewRootCmd(deps Deps) *cobra.Command {
 			}
 			if fs.Changed("prompts") {
 				flags.Prompts = flagPrompts
+			}
+			if fs.Changed("trust") {
+				flags.TrustProject = &flagTrust
 			}
 			if fs.Changed("json") {
 				flags.JSONSummary = &flagJSON
@@ -573,6 +577,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	f.StringSliceVar(&flagAllowEnv, "allow-env", nil, "env var NAMES to forward from kloo's env into run_command (repeatable/comma-separated) — the trusted-secret passthrough for a deploy/CI step; default exposes only PATH/HOME/…")
 	f.StringSliceVar(&flagSkills, "skills", nil, "extra skill paths (SKILL.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/skills, <cwd>/.kloo/skills and .agents/skills")
 	f.StringSliceVar(&flagPrompts, "prompts", nil, "extra prompt-template paths (.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/prompts and <cwd>/.kloo/prompts")
+	f.BoolVar(&flagTrust, "trust", false, "trust this project: load its .kloo/skills, .agents/skills and .kloo/prompts, and remember the directory in ~/.kloo/settings.json (without it project resources stay unloaded until you trust the project in the TUI or run `kloo trust`)")
 	f.BoolVar(&flagJSON, "json", false, "emit a compact machine-readable JSON result line at the end (model/reason/steps/tokens/tokens-per-sec/verify/error) for benchmarking")
 	f.BoolVar(&flagJSONOnly, "json-only", false, "require the final assistant answer to be valid JSON only")
 	f.BoolVar(&flagEvents, "events", false, "emit a JSONL event stream (session header, then per-turn/tool/message events, then a result line) instead of the human log; also --mode json")
@@ -598,6 +603,8 @@ func NewRootCmd(deps Deps) *cobra.Command {
 	cmd.AddCommand(newTokensCmd(&deps))
 	cmd.AddCommand(newContextCmd(&deps))
 	cmd.AddCommand(newSessionsCmd(&deps))
+	cmd.AddCommand(newTrustCmd(&deps))
+	cmd.AddCommand(newUntrustCmd(&deps))
 	cmd.AddCommand(newExportCmd(&deps))
 	cmd.SetVersionTemplate("kloo {{.Version}}\n")
 	return cmd
@@ -710,6 +717,9 @@ func buildConfigFlagsFromCommand(cmd *cobra.Command, values configFlagValues) (c
 	}
 	if fs.Changed("prompts") {
 		flags.Prompts = values.Prompts
+	}
+	if fs.Changed("trust") {
+		flags.TrustProject = &values.Trust
 	}
 	if fs.Changed("json") {
 		flags.JSONSummary = &values.JSON
@@ -834,6 +844,7 @@ type configFlagValues struct {
 	AllowEnv             []string
 	Skills               []string
 	Prompts              []string
+	Trust                bool
 	JSON                 bool
 	JSONOnly             bool
 	Events               bool
@@ -891,6 +902,7 @@ func addConfigFlags(f *pflag.FlagSet, v *configFlagValues) {
 	f.StringSliceVar(&v.AllowEnv, "allow-env", nil, "env var NAMES to forward from kloo's env into run_command (repeatable/comma-separated) — the trusted-secret passthrough for a deploy/CI step; default exposes only PATH/HOME/…")
 	f.StringSliceVar(&v.Skills, "skills", nil, "extra skill paths (SKILL.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/skills, <cwd>/.kloo/skills and .agents/skills")
 	f.StringSliceVar(&v.Prompts, "prompts", nil, "extra prompt-template paths (.md files or directories; repeatable/comma-separated) — added on top of ~/.kloo/prompts and <cwd>/.kloo/prompts")
+	f.BoolVar(&v.Trust, "trust", false, "trust this project: load its project skills and prompts and remember the directory in ~/.kloo/settings.json")
 	f.BoolVar(&v.JSON, "json", false, "emit JSON output")
 	f.BoolVar(&v.JSONOnly, "json-only", false, "require the final assistant answer to be valid JSON only")
 	f.BoolVar(&v.Events, "events", false, "emit a JSONL event stream instead of the human log (also --mode json)")

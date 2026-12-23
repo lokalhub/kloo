@@ -22,6 +22,11 @@ func writeSkill(t *testing.T, dir, name, content string) {
 	}
 }
 
+// trustedConfig is the config for tests that exercise discovery of PROJECT
+// skills/prompts: without TrustProject the project's resources are withheld by
+// design (project trust, see internal/trust).
+func trustedConfig() config.Config { return config.Config{TrustProject: true} }
+
 const testSkillBody = `---
 name: pdf-tools
 description: Extract text from PDFs.
@@ -55,7 +60,7 @@ func TestSkillsInstructionsLoadsAndLogs(t *testing.T) {
 
 	var logs []string
 	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
-	s := skillsInstructions(dir, config.Config{}, logf)
+	s := skillsInstructions(dir, trustedConfig(), logf)
 	if !strings.Contains(s, "<available_skills>") || !strings.Contains(s, "<name>pdf-tools</name>") {
 		t.Fatalf("skill block missing:\n%s", s)
 	}
@@ -109,7 +114,7 @@ func TestSkillsInstructionsBudget(t *testing.T) {
 	}
 	var logs []string
 	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
-	s := skillsInstructions(dir, config.Config{}, logf)
+	s := skillsInstructions(dir, trustedConfig(), logf)
 	if len(s) > skillsIndexBudgetBytes+200 {
 		t.Fatalf("index not capped: %d bytes", len(s))
 	}
@@ -128,7 +133,7 @@ func TestSkillsInstructionsHidesDisableModelInvocation(t *testing.T) {
 	writeSkill(t, filepath.Join(dir, ".kloo", "skills"), "secret", "---\nname: secret\ndescription: hidden one\ndisable-model-invocation: true\n---\nbody\n")
 	var logs []string
 	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
-	if s := skillsInstructions(dir, config.Config{}, logf); s != "" {
+	if s := skillsInstructions(dir, trustedConfig(), logf); s != "" {
 		t.Fatalf("only hidden skills should give empty block, got %q", s)
 	}
 	if !strings.Contains(strings.Join(logs, "\n"), "disable-model-invocation") {
@@ -146,7 +151,7 @@ func TestSkillsSectionOrderAfterAgents(t *testing.T) {
 	}
 	writeSkill(t, filepath.Join(dir, ".kloo", "skills"), "pdf-tools", testSkillBody)
 	agents := agentsInstructions(dir, nil, 0, nil)
-	skillsSec := skillsInstructions(dir, config.Config{}, nil)
+	skillsSec := skillsInstructions(dir, trustedConfig(), nil)
 	// Compose the way headless/tui do.
 	prompt := "base" + agents + skillsSec
 	ai := strings.Index(prompt, "Project rules here.")

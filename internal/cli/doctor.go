@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -120,15 +121,28 @@ type resolvedConfigDiagnostic struct {
 	// now (agent/memguard.go). In doctor because a guard that can stop a run must be
 	// inspectable before the run — and because kloo's previous OOM, at 44 GB, left no
 	// record of anything whatsoever.
-	MemoryGuard            memoryGuardDiagnostic `json:"memory_guard"`
-	AllowedImportDirsCount int                   `json:"allowed_import_dirs_count"`
-	Skills                 skillsDiagnostic      `json:"skills"`
-	Prompts                promptsDiagnostic     `json:"prompts"`
-	PiCompact              piCompactDiagnostic   `json:"pi_compact"`
-	AllowedEnvNames        []string              `json:"allowed_env_names"`
-	PatchOnly              bool                  `json:"patch_only"`
-	Scope                  scopeDiagnostic       `json:"scope"`
-	StopOn                 stopOnDiagnostic      `json:"stop_on"`
+	MemoryGuard            memoryGuardDiagnostic  `json:"memory_guard"`
+	AllowedImportDirsCount int                    `json:"allowed_import_dirs_count"`
+	Skills                 skillsDiagnostic       `json:"skills"`
+	Prompts                promptsDiagnostic      `json:"prompts"`
+	ProjectTrust           projectTrustDiagnostic `json:"project_trust"`
+	PiCompact              piCompactDiagnostic    `json:"pi_compact"`
+	AllowedEnvNames        []string               `json:"allowed_env_names"`
+	PatchOnly              bool                   `json:"patch_only"`
+	Scope                  scopeDiagnostic        `json:"scope"`
+	StopOn                 stopOnDiagnostic       `json:"stop_on"`
+}
+
+// projectTrustDiagnostic reports the project-trust decision for the cwd: whether
+// project resources (skills, prompt templates) are allowed to load, where the
+// decision came from, the settings file, and whether the project actually has
+// resources the decision gates. Without it a project skill silently missing from
+// the `skills:` list looks like a broken loader.
+type projectTrustDiagnostic struct {
+	Trusted    bool   `json:"trusted"`
+	Source     string `json:"source"` // "flag" | "env" | "settings" | "untrusted"
+	Settings   string `json:"settings"`
+	HasProject bool   `json:"has_project_resources"`
 }
 
 // skillsDiagnostic reports what skill discovery found from the cwd: the loaded
@@ -420,6 +434,7 @@ func buildResolvedConfigDiagnostic(cfg config.Config, profilePath, verifyOverrid
 		AllowedImportDirsCount: len(cfg.AllowedImportDirs),
 		Skills:                 buildSkillsDiagnostic(cwd, cfg),
 		Prompts:                buildPromptsDiagnostic(cwd, cfg),
+		ProjectTrust:           buildProjectTrustDiagnostic(cwd, cfg),
 		PiCompact: piCompactDiagnostic{
 			Enabled:          agent.PiCompactionEnabled(),
 			ReserveTokens:    agent.PiCompactionReserveTokens(),
@@ -584,6 +599,7 @@ func writeDoctorHuman(out io.Writer, diag resolvedConfigDiagnostic) {
 		fmt.Fprintf(out, "map_content_budget: %s of workspace source per map assembly\n", humanBytesCLI(uint64(b)))
 	}
 	fmt.Fprintf(out, "allowed_import_dirs: %d\n", diag.AllowedImportDirsCount)
+	writeProjectTrustDiagnostic(out, diag.ProjectTrust)
 	writeSkillsDiagnostic(out, diag.Skills)
 	writePromptsDiagnostic(out, diag.Prompts)
 	fmt.Fprintf(out, "allowed_env: %d names=%q\n", len(diag.AllowedEnvNames), diag.AllowedEnvNames)
@@ -592,6 +608,37 @@ func writeDoctorHuman(out io.Writer, diag resolvedConfigDiagnostic) {
 		diag.Scope.Active, diag.Scope.Allow, diag.Scope.Deny, diag.Scope.ReadOnly)
 	fmt.Fprintf(out, "stop_on: off_scope_edit=%t read_only_edit=%t repeated_verify=%d\n",
 		diag.StopOn.OffScopeEdit, diag.StopOn.ReadOnlyEdit, diag.StopOn.RepeatedVerify)
+}
+
+// buildProjectTrustDiagnostic reports whether the cwd's project resources are
+// trusted and where the decision came from. A malformed settings file yields
+// source "untrusted" (never "trust everything") and the error is surfaced as a
+// trust warning through the settings path; the skills/prompts loaders use the
+// same projectTrusted() call, so doctor and a run cannot disagree.
+func buildProjectTrustDiagnostic(cwd string, cfg config.Config) projectTrustDiagnostic {
+	home, _ := os.UserHomeDir()
+	settingsPath := ""
+	if home != "" {
+		settingsPath = filepath.Join(home, ".kloo", "settings.json")
+	}
+	d := projectTrustDiagnostic{
+		Trusted:    projectTrusted(cwd, cfg),
+		Settings:   settingsPath,
+		HasProject: projectHasResources(cwd),
+		Source:     projectTrustSource(cwd, cfg),
+	}
+	return d
+}
+
+// writeProjectTrustDiagnostic prints the project-trust decision on one line,
+// followed by an actionable hint when the project has resources that were
+// withheld.
+func writeProjectTrustDiagnostic(out io.Writer, d projectTrustDiagnostic) {
+	fmt.Fprintf(out, "project_trust: trusted=%t source=%s has_project_resources=%t settings=%s\n",
+		d.Trusted, d.Source, d.HasProject, noneDash(d.Settings))
+	if !d.Trusted && d.HasProject {
+		fmt.Fprintf(out, "  project skills/prompts are NOT loaded — run `kloo --trust` or `kloo trust` to trust this project\n")
+	}
 }
 
 // buildSkillsDiagnostic runs the same loader a run does and flattens the result

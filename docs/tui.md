@@ -243,7 +243,17 @@ hint from overlapping even at 80×24.
   `/skills` now lists. A skill or template added or edited while kloo is open is
   picked up; one deleted since launch disappears from `/skills`, `/prompts`, the
   slash menu and the prompt. A failed reload (e.g. a malformed `profiles.json`)
-  leaves the current skills, prompts and runtime intact and says why.
+  leaves the current skills, prompts and runtime intact and says why. `/reload`
+  also re-reads the [project trust](skills.md#project-trust) decision: a project
+  trusted since launch (the trust prompt's `y`, or `kloo trust` in another
+  terminal) loads its project skills and prompts on the next `/reload`, and a
+  project still untrusted with resources withheld re-asks `trust this project?`.
+- **Project trust prompt.** Launching in a project that has project skills or
+  prompt templates and is not trusted shows `trust this project? [y/n]` in the
+  transcript. `y` saves the directory to `~/.kloo/settings.json` (then `/reload`
+  loads the resources); `n` keeps them unloaded for the session. `--trust` or a
+  saved entry skips the question. Other keys are ignored while the question is
+  pending. See **[skills.md](skills.md#project-trust)**.
 - `/export [path]` — **write the current session** as JSONL (default) or HTML
   and print the path written. The format is inferred from the path extension
   (`.html`/`.htm` ⇒ HTML, anything else ⇒ JSONL); with no path it goes to

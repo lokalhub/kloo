@@ -41,6 +41,12 @@ type Options struct {
 	Home            string   // user home for ~/.kloo/prompts ("" ⇒ os.UserHomeDir)
 	PromptPaths     []string // explicit paths (files or dirs) from --prompts / KLOO_PROMPTS / profile
 	IncludeDefaults bool     // also scan ~/.kloo/prompts and <cwd>/.kloo/prompts
+	// ProjectTrusted permits <cwd>/.kloo/prompts. Default false: a project prompt
+	// template becomes a slash command whose body is submitted to the model, so a
+	// cloned repository does not get to define commands until the user trusts it
+	// (--trust, or the TUI prompt). User templates and explicit --prompts paths
+	// are always loaded.
+	ProjectTrusted bool
 }
 
 const (
@@ -82,7 +88,9 @@ func Load(opts Options) ([]Prompt, []Diagnostic) {
 		if home != "" {
 			roots = append(roots, root{filepath.Join(home, ".kloo", "prompts"), "user"})
 		}
-		roots = append(roots, root{filepath.Join(cwd, ".kloo", "prompts"), "project"})
+		if opts.ProjectTrusted {
+			roots = append(roots, root{filepath.Join(cwd, ".kloo", "prompts"), "project"})
+		}
 	}
 
 	seen := map[string]bool{}

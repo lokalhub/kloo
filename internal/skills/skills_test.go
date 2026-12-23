@@ -139,7 +139,7 @@ func TestLoadDefaultsLocationsAndCollisionOrder(t *testing.T) {
 	writeFile(t, filepath.Join(cwd, ".agents", "skills", "proj-b", "SKILL.md"),
 		strings.Replace(sampleSkill, "pdf-tools", "proj-b", 1))
 
-	got, diags := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true})
+	got, diags := Load(Options{Cwd: cwd, Home: home, IncludeDefaults: true, ProjectTrusted: true})
 	if len(got) != 2 || got[0].Name != "user-a" || got[1].Name != "proj-b" {
 		t.Fatalf("got %v, want [user-a proj-b]", names(got))
 	}
@@ -163,7 +163,7 @@ func TestLoadAncestorAgentsSkills(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := Load(Options{Cwd: sub, Home: t.TempDir(), IncludeDefaults: true})
+	got, _ := Load(Options{Cwd: sub, Home: t.TempDir(), IncludeDefaults: true, ProjectTrusted: true})
 	if len(got) != 1 || got[0].Name != "repo-skill" || got[0].Source != "project" {
 		t.Fatalf("got %v", got)
 	}

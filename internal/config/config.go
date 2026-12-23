@@ -230,6 +230,12 @@ const (
 	// EnvPrompts is the comma-separated list of explicit prompt-template paths
 	// (files or dirs) — the env rung of --prompts / the profile "prompts" key.
 	EnvPrompts = "KLOO_PROMPTS"
+
+	// EnvTrustProject trusts the project in the current directory for this run
+	// (project skills and prompt templates load) and, when the project has such
+	// resources and is not yet trusted, saves the decision to ~/.kloo/settings.json.
+	// Same as --trust; flag beats env.
+	EnvTrustProject = "KLOO_TRUST_PROJECT"
 )
 
 // ErrProfileParse wraps a malformed profile JSON file. A *missing* profile file
@@ -404,9 +410,15 @@ type Config struct {
 	Skills []string
 	// Prompts are explicit prompt-template paths (files or directories) from
 	// --prompts, KLOO_PROMPTS (comma-separated) or the profile "prompts" key.
-	// Discovery from ~/.kloo/prompts and <cwd>/.kloo/prompts always runs; these
-	// are added on top.
+	// Discovery from ~/.kloo/prompts always runs; <cwd>/.kloo/prompts only when
+	// the project is trusted. These are added on top.
 	Prompts []string
+	// TrustProject is --trust / KLOO_TRUST_PROJECT: load the current project's
+	// skills and prompt templates and remember the project in
+	// ~/.kloo/settings.json. Off by default — project resources stay unloaded
+	// until the user trusts the project (flag, env, saved settings, or the TUI
+	// prompt).
+	TrustProject bool
 	// AllowedEnv are extra env var NAMES (--allow-env) forwarded from kloo's own
 	// environment into run_command's otherwise least-privilege env — the user-granted
 	// passthrough for a trusted deploy/CI secret (e.g. an admin password or CF token).
@@ -554,6 +566,9 @@ type Flags struct {
 	Skills []string
 	// Prompts (--prompts) are explicit prompt-template paths. nil ⇒ unset.
 	Prompts []string
+	// TrustProject (--trust) trusts the project in the current directory for
+	// project skills and prompt templates and saves it to ~/.kloo/settings.json.
+	TrustProject *bool
 	// AllowedEnv (--allow-env) names env vars forwarded into run_command. nil ⇒ unset.
 	AllowedEnv []string
 	// JSONSummary (--json) emits a machine-readable headless result line. nil ⇒ unset.
@@ -1397,6 +1412,14 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	if v := strings.TrimSpace(getenv(EnvPrompts)); v != "" {
 		cfg.Prompts = splitCSV(v)
 	}
+	if v := strings.ToLower(strings.TrimSpace(getenv(EnvTrustProject))); v != "" {
+		switch v {
+		case "1", "true", "yes", "on":
+			cfg.TrustProject = true
+		case "0", "false", "no", "off":
+			cfg.TrustProject = false
+		}
+	}
 	// Again no positivity guard: an out-of-range value is how the summary budget is
 	// switched off, so rejecting it would swallow the only way to back it out.
 	if v := getenv(EnvSummaryBudgetFrac); v != "" {
@@ -1550,6 +1573,9 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	}
 	if flags.Prompts != nil { // --prompts wins over env and profile
 		cfg.Prompts = splitCSV(strings.Join(flags.Prompts, ","))
+	}
+	if flags.TrustProject != nil { // --trust wins over KLOO_TRUST_PROJECT
+		cfg.TrustProject = *flags.TrustProject
 	}
 	if flags.JSONSummary != nil {
 		cfg.JSONSummary = *flags.JSONSummary

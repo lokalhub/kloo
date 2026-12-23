@@ -125,10 +125,16 @@ Each entry may be a skill directory (containing `SKILL.md`), a directory to scan
 recursively, or a standalone `.md` file. Precedence is **flag > env > profile**.
 A path that does not exist is a warning, not an error.
 
-> **Trust.** v1 trusts project skills the same way kloo trusts `AGENTS.md`: a
-> skill can tell the model to run scripts, so only put skills in a repository
-> you trust. kloo logs every loaded skill and its path at startup (`skills:
-> loaded <name> — <description> (<path>)`).
+> **Trust.** A skill is text the model will read and act on, so project skills
+> (`<cwd>/.kloo/skills` and `.agents/skills`) do **not** load until you trust the
+> project — Pi parity. The decision is saved in `~/.kloo/settings.json`
+> (`"trustedProjects": ["/abs/path"]`), covers the project root and every
+> subdirectory, and can be made with `--trust` / `KLOO_TRUST_PROJECT` (this run),
+> `kloo trust [path]`, or the TUI's `trust this project? [y/n]` prompt on first
+> launch in an untrusted project with project resources. User skills
+> (`~/.kloo/skills`, `~/.agents/skills`) and explicit `--skills` paths are always
+> loaded. kloo logs every loaded skill and its path at startup (`skills: loaded
+> <name> — <description> (<path>)`). See [Project trust](#project-trust).
 
 ## The `<available_skills>` index
 
@@ -204,16 +210,45 @@ An unknown name shows `unknown skill: <name> (see /skills)` and submits
 nothing. `/skill:<name>` works for skills with `disable-model-invocation: true`
 too — that flag only hides the skill from the model's index.
 
+## Project trust
+
+A cloned repository's `.kloo/skills`, `.agents/skills` and `.kloo/prompts` are
+input to the model's context, so kloo treats them as untrusted until you say
+otherwise:
+
+- **Untrusted by default.** Project skills and project prompt templates are not
+  loaded. User-level locations (`~/.kloo/skills`, `~/.agents/skills`,
+  `~/.kloo/prompts`) and explicit `--skills` / `--prompts` paths are always
+  loaded.
+- **`--trust`** (or `KLOO_TRUST_PROJECT=1`) trusts the project for this run and
+  saves the directory to `~/.kloo/settings.json`. `--trust=false` overrides a
+  truthy env.
+- **`kloo trust [path]`** / **`kloo untrust [path]`** add or remove a project in
+  `~/.kloo/settings.json` (`trustedProjects`). With no path, the current
+  directory. A trusted root covers every directory under it.
+- **TUI prompt.** Launching in a project that has project skills or prompts and
+  is not trusted shows `trust this project? [y/n]` in the transcript. `y` saves
+  the trust and points you at `/reload`; `n` keeps them unloaded for the session
+  (`--trust` or `kloo trust` later). `/reload` re-reads the trust decision, so a
+  project trusted mid-session loads its resources on the next `/reload`.
+- **`kloo doctor`** reports the decision (`project_trust: trusted=… source=…
+  has_project_resources=…`) and hints when project resources were withheld.
+- A malformed `~/.kloo/settings.json` reads as **untrusted** (never "trust
+  everything").
+
+The trusted list is keyed by normalised absolute path (symlinks resolved), so a
+symlinked checkout is the same project.
+
 ## Limits (v1)
 
 - Loaded at launch; `/reload` in the TUI re-discovers skills (and prompt templates)
   without restarting — a new or edited `SKILL.md` is picked up on the next run,
   and the `<available_skills>` index is refreshed with it. See [tui.md](tui.md).
-- No per-skill trust prompt, no per-skill budget.
+- No per-skill trust prompt (trust is per project), no per-skill budget.
 - `allowed-tools` is parsed and ignored.
 - No Pi packages / npm / git distribution of skills.
 
 ## See also
 
-- [configuration.md](configuration.md) — `--skills`, `KLOO_SKILLS`, profile `skills`, `AGENTS.md`
+- [configuration.md](configuration.md) — `--skills`, `KLOO_SKILLS`, profile `skills`, `--trust`, `KLOO_TRUST_PROJECT`, `AGENTS.md`
 - [tui.md](tui.md) — slash commands

@@ -8,6 +8,8 @@ import (
 
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/llm"
+	"github.com/lokalhub/kloo/internal/trust"
+	"github.com/lokalhub/kloo/internal/tui"
 )
 
 // writeProjectSkill drops a SKILL.md under <cwd>/.kloo/skills/<name>/SKILL.md
@@ -37,8 +39,8 @@ func TestBuildReloadContextRediscoversSkillsAndPrompts(t *testing.T) {
 	cwd := t.TempDir()
 	t.Setenv("HOME", t.TempDir()) // keep the user-level skill/prompt dirs empty
 	// Launch-time discovery: nothing yet.
-	initialSkills, _ := loadSkills(cwd, config.Config{})
-	initialPrompts, _ := loadPrompts(cwd, config.Config{})
+	initialSkills, _ := loadSkills(cwd, trustedConfig())
+	initialPrompts, _ := loadPrompts(cwd, trustedConfig())
 	if len(initialSkills) != 0 || len(initialPrompts) != 0 {
 		t.Fatalf("test setup: expected nothing at launch, got %d skills %d prompts", len(initialSkills), len(initialPrompts))
 	}
@@ -47,7 +49,8 @@ func TestBuildReloadContextRediscoversSkillsAndPrompts(t *testing.T) {
 	writeProjectSkill(t, cwd, "pdf-tools", "---\nname: pdf-tools\ndescription: Extract text from PDFs.\n---\n\nRun pdftotext.\n")
 	writePrompt(t, cwd, "review", "---\ndescription: Review a PR\n---\n\nReview PR #$1.\n")
 
-	reload := buildReloadContext(cwd, config.Flags{}, func(string) string { return "" }, "", nil)
+	trusted := true
+	reload := buildReloadContext(cwd, config.Flags{TrustProject: &trusted}, func(string) string { return "" }, "", nil)
 	res, err := reload()
 	if err != nil {
 		t.Fatalf("reload: %v", err)
@@ -73,6 +76,44 @@ func TestBuildReloadContextRediscoversSkillsAndPrompts(t *testing.T) {
 	}
 	if len(res.Prompts) != 1 {
 		t.Errorf("prompt should survive the skill deletion: %+v", res.Prompts)
+	}
+}
+
+// TestBuildReloadContextRefreshesTrust: /reload re-reads the trust decision, so a
+// project trusted after launch (by the TUI prompt's y or `kloo trust`) loads its
+// skills and prompts on the next /reload, and the result reports the new state.
+func TestBuildReloadContextRefreshesTrust(t *testing.T) {
+	cwd := t.TempDir()
+	t.Setenv("HOME", t.TempDir()) // isolate from the real settings/skills
+	writeProjectSkill(t, cwd, "pdf-tools", "---\nname: pdf-tools\ndescription: Extract text from PDFs.\n---\n\nRun pdftotext.\n")
+	writePrompt(t, cwd, "review", "---\ndescription: Review a PR\n---\n\nReview PR #$1.\n")
+
+	// Launch: untrusted. A plain --reload (no --trust) withholds both and says so.
+	reload := buildReloadContext(cwd, config.Flags{}, func(string) string { return "" }, "", nil)
+	res, err := reload()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if len(res.Skills) != 0 || len(res.Prompts) != 0 {
+		t.Fatalf("untrusted project leaked resources on reload: %d skills, %d prompts", len(res.Skills), len(res.Prompts))
+	}
+	if res.Trust != tui.TrustStateUntrusted {
+		t.Fatalf("reload Trust = %q, want untrusted", res.Trust)
+	}
+
+	// The user trusts the project; the next /reload picks it up without a restart.
+	if _, err := trust.Trust("", cwd); err != nil {
+		t.Fatal(err)
+	}
+	res, err = reload()
+	if err != nil {
+		t.Fatalf("reload after trust: %v", err)
+	}
+	if len(res.Skills) != 1 || len(res.Prompts) != 1 {
+		t.Fatalf("newly trusted project resources not loaded on reload: %d skills, %d prompts", len(res.Skills), len(res.Prompts))
+	}
+	if res.Trust != tui.TrustStateTrusted {
+		t.Fatalf("reload Trust = %q, want trusted", res.Trust)
 	}
 }
 

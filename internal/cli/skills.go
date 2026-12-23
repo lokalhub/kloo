@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/skills"
+	"github.com/lokalhub/kloo/internal/trust"
 )
 
 // skillsIndexBudgetBytes caps the <available_skills> index pinned in the system
@@ -15,13 +18,107 @@ const skillsIndexBudgetBytes = 4 * 1024
 
 // loadSkills discovers skills for a run: the default locations plus the explicit
 // cfg.Skills paths. Shared by skillsInstructions and the TUI /skills command so
-// both see the same set.
+// both see the same set. Project skills (<cwd>/.kloo/skills, .agents/skills) load
+// only when the project is trusted.
 func loadSkills(cwd string, cfg config.Config) ([]skills.Skill, []skills.Diagnostic) {
+	trusted := projectTrusted(cwd, cfg)
 	return skills.Load(skills.Options{
 		Cwd:             cwd,
 		SkillPaths:      cfg.Skills,
 		IncludeDefaults: true,
+		ProjectTrusted:  trusted,
 	})
+}
+
+// projectTrusted reports whether the project at cwd may contribute project
+// resources (skills, prompt templates) for this run. cfg.TrustProject (--trust /
+// KLOO_TRUST_PROJECT) wins; otherwise the saved list in ~/.kloo/settings.json
+// decides. A malformed settings file means "not trusted" — the caller surfaces
+// the parse error (doctor, TUI notice) rather than silently trusting.
+func projectTrusted(cwd string, cfg config.Config) bool {
+	if cfg.TrustProject {
+		return true
+	}
+	ok, _ := trust.Trusted("", cwd)
+	return ok
+}
+
+// projectTrustSource names where the trust decision for cwd came from, for
+// doctor: "flag" (--trust / KLOO_TRUST_PROJECT), "settings" (~/.kloo/settings.json),
+// or "untrusted". cfg.TrustProject is the resolved flag+env value, so a false
+// cfg.TrustProject falls through to the saved list.
+func projectTrustSource(cwd string, cfg config.Config) string {
+	if cfg.TrustProject {
+		return "flag"
+	}
+	if projectTrusted(cwd, cfg) {
+		return "settings"
+	}
+	return "untrusted"
+}
+
+// projectHasResources reports whether the project at cwd contains any project
+// skills or prompt templates — the things a trust decision gates. Used to decide
+// whether a trust prompt/notice is worth showing at all: a project with no
+// project resources looks identical whether trusted or not.
+func projectHasResources(cwd string) bool {
+	if hasFiles(filepath.Join(cwd, ".kloo", "skills")) {
+		return true
+	}
+	if hasFiles(filepath.Join(cwd, ".kloo", "prompts")) {
+		return true
+	}
+	for _, d := range ancestorAgentsDirsCLI(cwd) {
+		if hasFiles(d) {
+			return true
+		}
+	}
+	return false
+}
+
+// ancestorAgentsDirsCLI mirrors skills.ancestorAgentsDirs for the trust check:
+// <dir>/.agents/skills from cwd up to and including the repo root (or the
+// filesystem root when there is no .git above).
+func ancestorAgentsDirsCLI(cwd string) []string {
+	var dirs []string
+	cur := cwd
+	for {
+		dirs = append(dirs, filepath.Join(cur, ".agents", "skills"))
+		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
+			break
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return dirs
+}
+
+// hasFiles reports whether dir exists and holds at least one non-hidden entry.
+func hasFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			return true
+		}
+	}
+	return false
+}
+
+// trustProject saves cwd to the trusted list in ~/.kloo/settings.json. Returns
+// the normalised key written.
+func trustProject(cwd string) (string, error) {
+	return trust.Trust("", cwd)
+}
+
+// untrustProject removes cwd from the trusted list.
+func untrustProject(cwd string) error {
+	return trust.Untrust("", cwd)
 }
 
 // skillsInstructions returns the system-prompt section advertising the loaded

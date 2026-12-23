@@ -110,6 +110,14 @@ type Model struct {
 	// approve-each confirm state (dial.go).
 	confirm *confirmState
 
+	// trustPrompt is the pending project-trust question (trust.go): nil unless
+	// the project is untrusted and the user has not answered yet.
+	trustPrompt *trustPromptState
+	// trustDir / trustRespond remember how to ask again after /reload finds the
+	// project still untrusted (commands.go slashReload).
+	trustDir     string
+	trustRespond func(bool) (string, error)
+
 	// version is the build version shown in the header lead (set from Config).
 	version string
 
@@ -230,6 +238,15 @@ type Config struct {
 	// SessionName is the label for the current session (the /rename name when set,
 	// else the id) shown in the header. Empty ⇒ the header shows no session label.
 	SessionName string
+	// Trust is the launch project-trust state (trust.go): TrustStateUntrusted
+	// shows the y/n prompt, TrustStateTrusted a one-line notice, "" nothing.
+	Trust string
+	// TrustProjectDir is the project directory being asked about (the cwd the
+	// CLI resolved); shown in the prompt.
+	TrustProjectDir string
+	// TrustProject saves the trust decision (true ⇒ trust, false ⇒ decline) and
+	// returns the saved path. Wired by the CLI; nil in unit tests.
+	TrustProject func(bool) (string, error)
 }
 
 // New constructs the root model in its idle state.
@@ -306,6 +323,8 @@ func New(cfg Config) Model {
 	}
 	m.reloadProfile = cfg.ReloadProfile
 	m.reloadContext = cfg.ReloadContext
+	m.trustDir = cfg.TrustProjectDir
+	m.trustRespond = cfg.TrustProject
 	m.verbose = m.getenv("KLOO_VERBOSE") != ""
 	// Splash on a FRESH session only: on a resume the replayed conversation is the
 	// more useful thing to open with, and a masthead above it just pushes it away.
@@ -321,6 +340,16 @@ func New(cfg Config) Model {
 	}
 	if cfg.Banner != "" {
 		m = m.appendItem(infoItem{text: cfg.Banner}) // e.g. "resumed session …"
+	}
+	// Project trust: ask once when the project has resources that were withheld,
+	// or say so when it is trusted and they were loaded.
+	switch cfg.Trust {
+	case TrustStateUntrusted:
+		m = m.startTrustPrompt(cfg.TrustProjectDir, cfg.TrustProject)
+	case TrustStateTrusted:
+		if cfg.TrustProjectDir != "" {
+			m = m.appendItem(infoItem{text: "project trusted — loading skills and prompts from " + cfg.TrustProjectDir})
+		}
 	}
 	return m
 }
@@ -450,6 +479,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// approve-each confirm consumes y/n while a confirm is pending (dial.go).
 	if m.confirm != nil {
 		return m.handleConfirmKey(msg)
+	}
+	// The project-trust question consumes y/n while it is pending (trust.go).
+	if m.trustPrompt != nil {
+		return m.handleTrustPromptKey(msg)
 	}
 
 	// A long/multi-line bracketed paste collapses to a placeholder instead of

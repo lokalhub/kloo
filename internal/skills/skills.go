@@ -43,6 +43,12 @@ type Options struct {
 	Home            string   // user home for ~/.kloo/skills and ~/.agents/skills ("" ⇒ os.UserHomeDir)
 	SkillPaths      []string // explicit paths (files or dirs) from --skills / KLOO_SKILLS / profile
 	IncludeDefaults bool     // also scan the four built-in locations
+	// ProjectTrusted permits project-located skills: <cwd>/.kloo/skills and the
+	// .agents/skills directories up to the repo root. Default false: a cloned
+	// repository must not be able to put instructions in the model's prompt until
+	// the user trusts the project (--trust, or the TUI prompt). User skills and
+	// explicit --skills paths are the user's own choice and are always loaded.
+	ProjectTrusted bool
 }
 
 const (
@@ -91,9 +97,11 @@ func Load(opts Options) ([]Skill, []Diagnostic) {
 			roots = append(roots, root{filepath.Join(home, ".kloo", "skills"), "user"})
 			roots = append(roots, root{filepath.Join(home, ".agents", "skills"), "user"})
 		}
-		roots = append(roots, root{filepath.Join(cwd, ".kloo", "skills"), "project"})
-		for _, d := range ancestorAgentsDirs(cwd) {
-			roots = append(roots, root{d, "project"})
+		if opts.ProjectTrusted {
+			roots = append(roots, root{filepath.Join(cwd, ".kloo", "skills"), "project"})
+			for _, d := range ancestorAgentsDirs(cwd) {
+				roots = append(roots, root{d, "project"})
+			}
 		}
 	}
 
