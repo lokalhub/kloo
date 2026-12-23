@@ -571,8 +571,11 @@ const recapSubstantiveMinChars = 200
 // It prefers the last SUBSTANTIVE assistant message (a real explanation) over the
 // last line of the run, which on a rail-stopped run is usually a short "tests
 // pass, done". When the two differ, the last line is kept too (bounded), because
-// it is what the user saw last and a follow-up may refer to it. Each candidate is
-// whitespace-collapsed and bounded to recapReplyMaxChars.
+// it is what the user saw last and a follow-up may refer to it.
+//
+// The result is bounded to recapReplyMaxChars IN TOTAL, suffix included — the
+// whole reply is one context line, so the explanation and the closing line share
+// the same budget rather than the suffix pushing the recap past it.
 func recapReply(msgs []llm.Message) string {
 	last, substantive := "", ""
 	for i := len(msgs) - 1; i >= 0; i-- {
@@ -592,23 +595,35 @@ func recapReply(msgs []llm.Message) string {
 		}
 	}
 	if substantive == "" {
-		return boundReply(last)
+		return boundReply(last, recapReplyMaxChars)
 	}
-	out := boundReply(substantive)
+	out := boundReply(substantive, recapReplyMaxChars)
 	if last != substantive {
-		out += " (last thing kloo said: " + boundReply(last) + ")"
+		const label = " (last thing kloo said: "
+		suffix := label + boundReply(last, 120) + ")"
+		// Trim the explanation to make room for the suffix so the TOTAL stays
+		// bounded: a capped explanation plus a capped suffix is up to 2x the cap.
+		out = boundReply(out, recapReplyMaxChars-runeLen(suffix)) + suffix
 	}
 	return out
 }
 
-// boundReply collapses a reply to one line and caps it at recapReplyMaxChars.
-func boundReply(s string) string {
+// boundReply collapses a reply to one line and caps it at max runes (an ellipsis
+// marks the cut). max must be >= 1; smaller values are floored so the ellipsis
+// itself never makes the result longer than the cap.
+func boundReply(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > recapReplyMaxChars {
-		s = string(r[:recapReplyMaxChars-1]) + "…"
+	if max < 1 {
+		max = 1
+	}
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max-1]) + "…"
 	}
 	return s
 }
+
+// runeLen is the length of s in runes (the unit boundReply caps in).
+func runeLen(s string) int { return len([]rune(s)) }
 
 // lastAssistantContent returns the last assistant message's prose (the reply kloo
 // gave), or "" if none — used to fold the answer into the next run's recap.

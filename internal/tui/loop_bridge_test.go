@@ -562,6 +562,62 @@ func TestRecapReplyShortOnly(t *testing.T) {
 	}
 }
 
+// TestRecapReplyBoundsTheTotal: the explanation AND the closing-line suffix share
+// one budget. A capped explanation plus a capped suffix used to run to ~2x the
+// cap; the whole reply must stay inside recapReplyMaxChars.
+func TestRecapReplyBoundsTheTotal(t *testing.T) {
+	long := strings.Repeat("the explanation goes on and on. ", 60) // ~1900 chars
+	closing := "The tests are passing. The work is done."          // short, but long enough to be shown
+	got := recapReply([]llm.Message{
+		{Role: llm.RoleAssistant, Content: long},
+		{Role: llm.RoleAssistant, Content: closing},
+	})
+	if n := runeLen(got); n > recapReplyMaxChars {
+		t.Errorf("recapReply length = %d, want <= %d:\n%s", n, recapReplyMaxChars, got)
+	}
+	if !strings.HasSuffix(got, ")") {
+		t.Errorf("recapReply should keep the closing-line suffix:\n%s", got)
+	}
+}
+
+// TestRecapReplyNoAssistantProse: a transcript of only tool/user messages yields
+// "" — the recap omits the reply line rather than emitting a bare label.
+func TestRecapReplyNoAssistantProse(t *testing.T) {
+	if got := recapReply([]llm.Message{
+		{Role: llm.RoleUser, Content: "do the thing"},
+		{Role: llm.RoleTool, Content: "tool read_file result: ok"},
+	}); got != "" {
+		t.Errorf("recapReply = %q, want empty when there is no assistant prose", got)
+	}
+}
+
+// TestSessionRecapNoChangedPaths: a run that changed nothing (an answered
+// question) carries no "Files changed:" line — the recap should not imply edits.
+func TestSessionRecapNoChangedPaths(t *testing.T) {
+	recap := sessionRecap("what does it do?", &agent.Report{
+		Reason: agent.ReasonAnswered, Steps: 2,
+		Transcript: []llm.Message{
+			{Role: llm.RoleAssistant, Content: "It formats numbers as currency."},
+		},
+	})
+	if strings.Contains(recap.Content, "Files changed") {
+		t.Errorf("recap should omit Files changed when nothing changed:\n%s", recap.Content)
+	}
+}
+
+// TestRecapReplyMultiByteBounded: the cap is in runes, not bytes — a multi-byte
+// explanation must be cut cleanly, never mid-rune.
+func TestRecapReplyMultiByteBounded(t *testing.T) {
+	long := strings.Repeat("é", recapReplyMaxChars*2)
+	got := recapReply([]llm.Message{{Role: llm.RoleAssistant, Content: long}})
+	if n := runeLen(got); n != recapReplyMaxChars {
+		t.Errorf("rune length = %d, want %d", n, recapReplyMaxChars)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Errorf("truncated reply should end with an ellipsis")
+	}
+}
+
 // TestCapSession keeps the most recent messages and never grows past the cap.
 func TestCapSession(t *testing.T) {
 	var s []llm.Message
