@@ -74,6 +74,13 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// whole TUI session and is cancelled (and sessions closed) on exit.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Load skills BEFORE wiring tools: the <available_skills> index advertises
+	// absolute locations (user skills in ~/.kloo/skills, --skills paths) that sit
+	// outside the jail, and the model loads a body with read_file. Attach each
+	// skill's directory as a READ-ONLY allow so that read resolves instead of
+	// failing with ErrPathEscape (writes stay jailed — see WithReadAllow).
+	skillsList, skillDiags := loadSkills(cwd, cfg)
+	ws = ws.WithReadAllow(skillReadDirs(skillsList)...)
 	reg, mcpMgr, closeMCP := wireMCP(ctx, cfg, ws, writerLogf(os.Stderr))
 	defer closeMCP()
 
@@ -104,7 +111,6 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// subsequent runs, preserving the launch CLI flags (flags > env > profile).
 	reloadProfile := buildReloadProfile(baseFlags, getenv, clientFactory)
 
-	skillsList, skillDiags := loadSkills(cwd, cfg)
 	loop := &agent.Loop{
 		Client:   client,
 		Adapter:  adapter,

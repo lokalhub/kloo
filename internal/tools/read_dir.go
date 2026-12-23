@@ -46,7 +46,7 @@ func (t readDirTool) Invoke(ctx context.Context, c Call) (Result, error) {
 	if strings.TrimSpace(rel) == "" {
 		rel = "."
 	}
-	abs, err := t.ws.Resolve(rel)
+	abs, err := t.ws.ResolveRead(rel)
 	if err != nil {
 		return Result{}, err // ErrPathEscape surfaces unchanged
 	}

@@ -51,7 +51,7 @@ func (t viewImageTool) Schema() ParamSchema {
 
 func (t viewImageTool) Invoke(ctx context.Context, c Call) (Result, error) {
 	path, _ := argString(c.Args, "path")
-	abs, err := t.ws.Resolve(path)
+	abs, err := t.ws.ResolveRead(path)
 	if err != nil {
 		return Result{}, err
 	}

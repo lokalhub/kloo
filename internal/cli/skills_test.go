@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lokalhub/kloo/internal/config"
+	"github.com/lokalhub/kloo/internal/tools"
 )
 
 func writeSkill(t *testing.T, dir, name, content string) {
@@ -154,5 +156,52 @@ func TestSkillsSectionOrderAfterAgents(t *testing.T) {
 	}
 	if si < ai {
 		t.Fatalf("skills block (%d) must come after AGENTS.md (%d)", si, ai)
+	}
+}
+
+// TestSkillReadDirsAllowsUserSkillBodyRead pins ISSUE-022 end-to-end at the
+// wiring seam: a user-level skill lives outside the workspace jail, yet the
+// model must be able to load its body with read_file (the index advertises the
+// absolute location). skillReadDirs feeds Workspace.WithReadAllow, which lets
+// the read resolve while keeping writes jailed.
+func TestSkillReadDirsAllowsUserSkillBodyRead(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cwd := t.TempDir()
+	writeSkill(t, filepath.Join(home, ".agents", "skills"), "pdf-tools", testSkillBody)
+
+	loaded, _ := loadSkills(cwd, config.Config{})
+	if len(loaded) == 0 {
+		t.Fatal("expected the user-level skill to load")
+	}
+
+	ws, err := tools.NewWorkspace(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Before the allowlist, the advertised location is an escape.
+	loc := loaded[0].FilePath
+	if _, err := tools.ReadFile(ws, loc); !errors.Is(err, tools.ErrPathEscape) {
+		t.Fatalf("precondition: ReadFile(%s) should escape the jail, got %v", loc, err)
+	}
+
+	ws = ws.WithReadAllow(skillReadDirs(loaded)...)
+	if got, err := tools.ReadFile(ws, loc); err != nil || !strings.Contains(got, "Run pdftotext") {
+		t.Fatalf("ReadFile(%s) = %q, %v; want the skill body", loc, got, err)
+	}
+	// A supporting file in the skill directory is readable too.
+	support := filepath.Join(loaded[0].BaseDir, "references", "formats.md")
+	if err := os.MkdirAll(filepath.Dir(support), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(support, []byte("schema"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tools.ReadFile(ws, support); err != nil || got != "schema" {
+		t.Fatalf("ReadFile(%s) = %q, %v; want supporting file", support, got, err)
+	}
+	// Writes stay jailed even inside the allowed skill directory.
+	if err := tools.WriteFile(ws, loc, "clobber"); !errors.Is(err, tools.ErrPathEscape) {
+		t.Errorf("WriteFile(skill) should stay jailed, got %v", err)
 	}
 }

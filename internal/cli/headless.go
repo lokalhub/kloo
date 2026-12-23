@@ -74,10 +74,16 @@ func defaultRunHeadless(cfg config.Config, task, verifyCmd string, lint lintOpts
 		cfg.StrictModel, writerLogf(out)); err != nil {
 		return maybeBenchmarkSetupError(cfg, err)
 	}
+	// Load skills BEFORE wiring tools: the <available_skills> index advertises
+	// absolute locations (user skills in ~/.kloo/skills, --skills paths) that sit
+	// outside the jail, and the model loads a body with read_file. Attach each
+	// skill's directory as a READ-ONLY allow so that read resolves instead of
+	// failing with ErrPathEscape (writes stay jailed — see WithReadAllow).
+	skillsList, skillDiags := loadSkills(cwd, cfg)
+	ws = ws.WithReadAllow(skillReadDirs(skillsList)...)
 	reg, mcpMgr, closeMCP := wireMCP(ctx, cfg, ws, writerLogf(out))
 	defer closeMCP()
 	recall := memoryRecall(ctx, cfg, mcpMgr, cwd, task, writerLogf(out))
-	skillsList, skillDiags := loadSkills(cwd, cfg)
 	systemPrompt := SystemPrompt() + scopeSystemPromptSuffix(ws) + agentsInstructions(cwd, cfg.AllowedImportDirs, cfg.MaxContextTokens, writerLogf(out)) +
 		loggedSkillsInstructions(cwd, cfg, skillsList, skillDiags, writerLogf(out))
 	systemPrompt += memoryRecallSystemSection(recall)

@@ -10,6 +10,14 @@ absolute `location` in the system prompt; the model loads the body with its
 normal `read_file` tool when a task matches, or you force it with
 `/skill:<name>`. The tool vocabulary does not change.
 
+Because user-level skills (`~/.kloo/skills/`, `~/.agents/skills/`) and explicit
+`--skills` paths live **outside** the workspace jail, kloo adds each loaded
+skill's directory to a **read-only allowlist** on the workspace. `read_file` (and
+`list_dir`/`search`/`read_dir`/`view_image`) can therefore open the advertised
+`SKILL.md` and its supporting files, while `write_file`/`edit_file` stay jailed —
+the allowlist is never consulted for writes, and it does not widen reads to
+sibling or parent paths.
+
 ## The difference from `AGENTS.md`
 
 | | `AGENTS.md` ([configuration.md](configuration.md#project-instructions-agentsmd)) | A skill |
@@ -140,7 +148,9 @@ When a task matches a skill's description, read its `SKILL.md` at the `location`
 
 - Only name, description and absolute location go in the prompt; the body is
   never injected there. The model reads the body with `read_file` when a task
-  matches.
+  matches — the skill's directory is on the workspace's read-only allowlist, so
+  a location outside the workspace resolves instead of failing with
+  `path escapes workspace root`.
 - Skills with `disable-model-invocation: true` are excluded.
 - The index is capped at **4 KiB** (it is re-sent every turn and never
   compacted). Past the cap it is truncated with a `…[truncated]` marker and a
