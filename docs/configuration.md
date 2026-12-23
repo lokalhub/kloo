@@ -228,6 +228,7 @@ churn detection as the primary guard).
 | `--endpoint` | _(none)_ | OpenAI-compatible base URL. Set directly, or via `--provider` (a provider's `endpoint` loses to an explicit `--endpoint`/`KLOO_ENDPOINT`). With no profile and no `KLOO_ENDPOINT`, a terminal run asks for the URL and an optional API key and saves `~/.kloo/kloo.json`. A URL that does not already end in `/v1` is checked: when `/models` is not an API and `/v1/models` is, kloo uses the `/v1` form for that run and says so. A URL that already ends in `/v1` is used as given, with no request. The profile file is not rewritten on later runs; `kloo doctor` prints the URL actually used. |
 | `--mode` | `auto` | Run mode (`auto`\|`manual`). |
 | `--max-steps` | `500` | Max autonomous steps. Also seeded by `--effort` (fast 50 · medium 500 · heavy 1000); an explicit `--max-steps` overrides the tier. |
+| `--run-token-budget` | off | Opt in to the **computed** run token ceiling: with `--max-tokens 0`, derive a ceiling from the context window that bounds **unproductive** spend (tokens since the last file change). Off by default (Pi parity) — a read-only review never edits a file, so it never renews the allowance. Same as `KLOO_RUN_TOKEN_BUDGET=1`. |
 | `--ctx` | `8000` | The model's context window (`maxContextTokens`). Usually unnecessary now — kloo sizes it from the endpoint catalog — but setting it explicitly pins the value and disables auto-sizing. Match your server's `-c`/`num_ctx` for a local server that serves no catalog. |
 | `--curator-budget` | `32768` | Cap on the repo map kloo assembles per step, separate from `--ctx`. |
 | `--map-position` | `pinned` | Where the repo map sits: `pinned` (fixed index above the history, frozen for the run), `tail` (after the conversation) or `system` (legacy, inside the system prompt). Affects prompt-cache reuse in proportion to map size — see [map position](#map-position---map-position). |
@@ -540,6 +541,7 @@ via `--file`, not both. The command always exits 0; scripts read `fits`.
 | `XDG_CONFIG_HOME` | If set, `$XDG_CONFIG_HOME/kloo/` joins the [profile search chain](#where-the-profile-is-found), between `~/.kloo` and `~/.config/kloo`. |
 | `NO_COLOR` | Disables all TUI colour (see [tui.md](tui.md)). |
 | `KLOO_CURATOR_BUDGET` | Cap on the per-step assembled repo map (same as `--curator-budget`). |
+| `KLOO_RUN_TOKEN_BUDGET` | Set to `1` to opt in to the computed run token ceiling (same as `--run-token-budget`). Off by default; `--max-tokens 0` is unbounded. |
 | `KLOO_REPEAT_NUDGE_ROUNDS` | Repetition-rail nudge threshold (same as `--repeat-nudge-rounds`). Only a value **greater than 0** is accepted; `0`, a negative number, or a non-integer is silently ignored and the built-in default `3` applies. |
 | `KLOO_REPEAT_ABORT_ROUNDS` | Repetition-rail abort threshold for **mutating** calls (same as `--repeat-abort-rounds`). Same `> 0` rule as above; otherwise the built-in default `6` applies. |
 | `KLOO_PROMPT_CACHE` | Prompt-caching mode: `auto`, `on` or `off` (same as `--prompt-cache`). An unrecognised value is ignored and the default `auto` applies. |
@@ -632,6 +634,13 @@ Tokens default to **unbounded** because cost is the endpoint/service's domain (l
 other CLI agents) and the working-memory feature is built to let small models run
 long, many-step tasks — a token cap would cut those short. Set `maxTokens` in the
 profile if you want a hard kloo-side cost cap.
+
+`--max-tokens N` / `maxTokens: N` is a hard **total** cap for the run. The computed
+ceiling (a window-derived budget on **unproductive** spend — tokens since the last
+file change) is **opt-in**: `KLOO_RUN_TOKEN_BUDGET=1`, `--run-token-budget`, or
+`runTokenBudget: true` in the per-model profile entry. It is off by default because
+a read-only review never edits a file, so it never renews the allowance and would
+be stopped mid-task — the stop Pi does not make.
 
 ## Budgets and context
 
@@ -1468,7 +1477,8 @@ Per-model fields: `toolFormat`, `temperature`, `fewShotPath`, `maxContextTokens`
 `repeatAbortRounds`, `llmMaxRetries`,
 `maxTokens`, `maxWallClockSeconds`, `churnRounds`, `promptCache`, `llmMaxRetries`,
 `llmRetryCodes`, `llmRetryBaseDelay`, `llmRetryMaxDelay`,
-`llmColdLoadTimeout`, `llmStreamIdleTimeout`, `verifyTimeout`, `noThink`.
+`llmColdLoadTimeout`, `llmStreamIdleTimeout`, `verifyTimeout`, `noThink`,
+`runTokenBudget`.
 Per-tier (`efforts`) fields: `maxSteps`, `churnRounds`, `maxTokens`,
 `maxWallClockSeconds` (budgets only — no model).
 

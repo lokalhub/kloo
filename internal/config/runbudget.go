@@ -2,18 +2,21 @@ package config
 
 import "math"
 
-// The run's cumulative token budget.
+// The run's cumulative token budget — OPT-IN.
 //
-// Every effort tier shipped MaxTokens: 0 ("unbounded"), and no flag reached
-// runBudget's ceiling, so in practice a run had no token limit at all. A question
-// task could spend millions and only the step ceiling or the wall clock would end
-// it — reported directly, at ~2M tokens.
+// Every effort tier ships MaxTokens: 0, and by default 0 means UNBOUNDED (Pi
+// parity): a read-only review never edits a file, so it never renews the
+// unproductive allowance a computed ceiling bounds, and the ceiling would stop it
+// mid-task — the stop Pi does not make. The ceiling is therefore opt-in via
+// KLOO_RUN_TOKEN_BUDGET=1, --run-token-budget, or the profile's runTokenBudget.
 //
-// The budget is now COMPUTED from the context window by default, because the right
+// When opted in, the budget is COMPUTED from the context window, because the right
 // number is not a constant: what a run costs is dominated by how big each turn's
 // prompt is, and that is set by the window. A flat default would be absurdly tight
 // at ctx 131072 and absurdly loose at ctx 8000, which is the same unit error the
-// turn-denominated explore cap had.
+// turn-denominated explore cap had. It bounds UNPRODUCTIVE spend only (tokens
+// since the last file change), so long agentic coding renews its allowance with
+// every edit; a run that reads in circles is cut off.
 const (
 	// runBudgetTurns is how many FULL turns the budget is sized for. A turn's cost
 	// is approximated by the compaction trigger, since compaction is what holds a

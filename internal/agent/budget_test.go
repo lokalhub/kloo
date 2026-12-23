@@ -117,16 +117,30 @@ func TestBudgetResolvesFromConfigChain(t *testing.T) {
 	if st.MaxSteps != config.DefaultMaxSteps {
 		t.Errorf("budget did not read the resolved max steps: %+v", st)
 	}
-	// MaxTokens is no longer DefaultMaxTokens (0 = unbounded). Every effort tier
-	// still ships 0, and config now reads that as "compute it from the context
-	// window" — a run used to have NO token ceiling at all, which is how a question
-	// task reached ~2M tokens with only the step cap and the hour to stop it.
-	want := config.ComputeRunTokenBudget(cfg.MaxContextTokens, cfg.UsableWindowFrac, cfg.CompactTriggerFrac, 0)
-	if st.MaxTokens != want {
-		t.Errorf("budget MaxTokens = %d, want the computed %d for ctx %d", st.MaxTokens, want, cfg.MaxContextTokens)
+	// Pi parity: by default MaxTokens is UNBOUNDED (0). A read-only review never
+	// edits a file, so it never renews the unproductive allowance a computed
+	// ceiling bounds — that is the stop Pi does not make.
+	if st.MaxTokens != 0 {
+		t.Errorf("budget MaxTokens = %d, want 0 (unbounded, the default)", st.MaxTokens)
 	}
-	if st.MaxTokens == 0 {
-		t.Error("a default run is unbounded again — the computed budget is not reaching the budget")
+	if cfg.MaxTokensComputed {
+		t.Error("a default run must not carry a computed token ceiling")
+	}
+
+	// The computed ceiling is opt-in: KLOO_RUN_TOKEN_BUDGET=1 restores it.
+	cfg2, err := config.Resolve(config.Flags{}, func(k string) string {
+		if k == "KLOO_RUN_TOKEN_BUDGET" {
+			return "1"
+		}
+		return ""
+	}, "/does/not/exist.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := config.ComputeRunTokenBudget(cfg2.MaxContextTokens, cfg2.UsableWindowFrac, cfg2.CompactTriggerFrac, 0)
+	b2 := NewBudget(cfg2, time.Now)
+	if st2 := b2.Stats(); st2.MaxTokens != want || !st2.ComputedCeiling {
+		t.Errorf("opt-in budget = %+v, want computed ceiling %d", st2, want)
 	}
 }
 

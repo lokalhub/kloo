@@ -216,6 +216,9 @@ const (
 	// summary. The reserve/keep knobs are the Pi settings: reserveTokens is the
 	// headroom below the window at which compaction starts, keepRecentTokens is
 	// the tail kept verbatim.
+	// EnvRunTokenBudget re-enables the computed run token ceiling (the default is
+	// Pi parity: maxTokens 0 means UNBOUNDED). Off by default.
+	EnvRunTokenBudget    = "KLOO_RUN_TOKEN_BUDGET"
 	EnvPiCompact         = "KLOO_PI_COMPACT"
 	EnvCompactReserve    = "KLOO_COMPACT_RESERVE_TOKENS"
 	EnvCompactKeepRecent = "KLOO_COMPACT_KEEP_RECENT_TOKENS"
@@ -300,6 +303,14 @@ type Config struct {
 	ExploreAbortRounds int
 	ExploreTotalCap    int
 	ExploreTokenCap    int
+	// RunTokenBudget opts in to the computed run token ceiling: when true and
+	// MaxTokens is 0, Resolve derives a ceiling from the context window that bounds
+	// UNPRODUCTIVE spend (tokens since the last file change). Off by default —
+	// matching Pi, a run is not stopped by a token budget kloo inferred, because a
+	// read-only review (no edits ⇒ no renewal) looks exactly like a stuck loop to
+	// that counter. Set KLOO_RUN_TOKEN_BUDGET=1 or profile runTokenBudget to
+	// restore the ceiling.
+	RunTokenBudget bool
 	// MaxTokensComputed reports that MaxTokens was DERIVED from the context window
 	// rather than named by the user. A derived ceiling bounds unproductive spend
 	// (tokens since the last file change); a named one bounds the whole run.
@@ -569,6 +580,9 @@ type Flags struct {
 	DistillModel    *string
 	DistillEndpoint *string
 	DistillMaxWords *int
+	// RunTokenBudget opts in to the computed run token ceiling (see Config).
+	// nil ⇒ not set on the CLI.
+	RunTokenBudget *bool
 	// PiCompact / CompactReserveTokens / CompactKeepRecentTokens configure the
 	// Pi-style compactor (agent/compaction.go). nil ⇒ not set on the CLI.
 	PiCompact               *bool
@@ -601,6 +615,7 @@ type profileEntry struct {
 	UsableWindowFrac        *float64 `json:"usableWindowFrac,omitempty"`
 	CompactTriggerFrac      *float64 `json:"compactTriggerFrac,omitempty"`
 	WorkingSetTokens        *int     `json:"workingSetTokens,omitempty"`
+	RunTokenBudget          *bool    `json:"runTokenBudget,omitempty"`
 	PiCompact               *bool    `json:"piCompact,omitempty"`
 	CompactReserveTokens    *int     `json:"compactReserveTokens,omitempty"`
 	CompactKeepRecentTokens *int     `json:"compactKeepRecentTokens,omitempty"`
@@ -969,6 +984,9 @@ func applyModelTuning(cfg *Config, e profileEntry) {
 	if e.WorkingSetTokens != nil {
 		cfg.WorkingSetTokens = *e.WorkingSetTokens
 	}
+	if e.RunTokenBudget != nil {
+		cfg.RunTokenBudget = *e.RunTokenBudget
+	}
 	if e.PiCompact != nil {
 		cfg.PiCompact = *e.PiCompact
 	}
@@ -1324,6 +1342,14 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 			cfg.WorkingSetTokens = n
 		}
 	}
+	if v := strings.ToLower(strings.TrimSpace(getenv(EnvRunTokenBudget))); v != "" {
+		switch v {
+		case "1", "true", "yes", "on":
+			cfg.RunTokenBudget = true
+		case "0", "false", "no", "off":
+			cfg.RunTokenBudget = false
+		}
+	}
 	if v := strings.ToLower(strings.TrimSpace(getenv(EnvPiCompact))); v != "" {
 		switch v {
 		case "1", "true", "yes", "on":
@@ -1456,6 +1482,9 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	if flags.WorkingSetTokens != nil {
 		cfg.WorkingSetTokens = *flags.WorkingSetTokens
 	}
+	if flags.RunTokenBudget != nil {
+		cfg.RunTokenBudget = *flags.RunTokenBudget
+	}
 	if flags.PiCompact != nil {
 		cfg.PiCompact = *flags.PiCompact
 	}
@@ -1561,20 +1590,22 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 		cfg.VerifyTimeout = *flags.VerifyTimeout
 	}
 
-	// The run's token ceiling is COMPUTED LAST, because it is derived from the
-	// resolved context window — which every layer above may have changed.
+	// The run's token ceiling is resolved LAST, because the computed ceiling is
+	// derived from the resolved context window — which every layer above may have
+	// changed.
 	//
-	//	0        ⇒ computed from the window (the default; every effort tier ships 0)
-	//	negative ⇒ unbounded, the escape hatch and kloo's historical behaviour
+	//	0        ⇒ UNBOUNDED (the default; every effort tier ships 0), Pi parity
+	//	negative ⇒ unbounded
 	//	positive ⇒ used verbatim, from a flag, env or profile
 	//
-	// Sizing it from the window rather than picking a constant is the same argument
-	// as the token-denominated explore cap: a turn's cost is set by the window, so a
-	// flat ceiling is far too tight at ctx 131072 and far too loose at ctx 8000.
+	// The computed ceiling (a window-derived UNPRODUCTIVE-token budget) is opt-in
+	// via KLOO_RUN_TOKEN_BUDGET=1 / profile runTokenBudget. It is not the default:
+	// a read-only review never edits a file, so it never renews the unproductive
+	// allowance and is cut off mid-task — the exact stop Pi does not make.
 	switch {
 	case cfg.MaxTokens < 0:
 		cfg.MaxTokens = 0 // unbounded
-	case cfg.MaxTokens == 0:
+	case cfg.MaxTokens == 0 && cfg.RunTokenBudget:
 		cfg.MaxTokens = ComputeRunTokenBudget(cfg.MaxContextTokens, cfg.UsableWindowFrac, cfg.CompactTriggerFrac, cfg.WorkingSetTokens)
 		// Derived, so it bounds UNPRODUCTIVE spend only. Long agentic coding that
 		// keeps changing files renews its allowance with every edit and is never cut
