@@ -419,6 +419,11 @@ type Config struct {
 	// JSONOnly, when true (--json-only), requires the final assistant answer to be
 	// one valid JSON value with no surrounding prose or code fences.
 	JSONOnly bool
+	// Events, when true (--events or --mode json), makes a headless run emit a
+	// JSONL event stream to stdout — a session header, then per-turn / per-tool /
+	// per-message events, then a terminal result line — instead of the human log.
+	// Machine-readable output only: no prose lines are interleaved.
+	Events bool
 	// StatusFile, when non-empty (--status-file), writes the run summary JSON after
 	// a visible TUI run completes.
 	StatusFile string
@@ -555,6 +560,8 @@ type Flags struct {
 	JSONSummary *bool
 	// JSONOnly (--json-only) validates the final assistant answer as strict JSON.
 	JSONOnly *bool
+	// Events (--events / --mode json) emits the JSONL event stream.
+	Events *bool
 	// StatusFile (--status-file) writes the reusable run summary JSON. nil ⇒ unset.
 	StatusFile *string
 	// NoThink (--no-think) asks compatible backends to disable reasoning. nil ⇒ unset.
@@ -1549,6 +1556,9 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	}
 	if flags.JSONOnly != nil {
 		cfg.JSONOnly = *flags.JSONOnly
+	}
+	if flags.Events != nil {
+		cfg.Events = *flags.Events
 	}
 	if flags.StatusFile != nil {
 		cfg.StatusFile = *flags.StatusFile

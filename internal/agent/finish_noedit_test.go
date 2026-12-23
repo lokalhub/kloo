@@ -132,12 +132,13 @@ func TestNoEditStopIsRefusedOnTheProsePath(t *testing.T) {
 	narrate := prose("The matchup bar subtitle is dark grey on dark green, so it is unreadable.")
 	srv := llmtest.Sequence(t,
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"read_file", map[string]any{"path": "a.txt"}})},
-		// FOUR prose turns, not one. A bare prose reply to a native-FC request is
-		// first treated as a recoverable no-usable-content hiccup and retried, so a
-		// turn only reaches the stop branch after the model has narrated more than
-		// once. confirm-finish then spends the first stop that gets there, and THIS
-		// rail answers the second — which is exactly the live sequence.
-		narrate, narrate, narrate, narrate,
+		// A prose reply reaches the stop branch on the FIRST prose turn now: act()
+		// returns ErrNoToolCall for a clean prose reply instead of re-prompting it
+		// with the malformed-tool-call corrective (which also re-streamed the same
+		// answer — ISSUE-026). confirm-finish spends its one nudge here, the model
+		// repeats the same prose, and THIS rail answers the second stop (its own
+		// one-shot budget); the third model turn is the edit the nudges asked for.
+		narrate, narrate,
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"edit_file", map[string]any{"path": "a.txt", "diff": "x"}})},
 		llmtest.Mock{Body: toolResp(t, 5, tcSpec{"finish", map[string]any{"summary": "fixed the contrast"}})},
 	)

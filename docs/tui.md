@@ -147,6 +147,24 @@ The model has to be vision-capable. kloo can't know that in advance — it sends
 the part and lets the endpoint answer, so a text-only model's complaint reaches
 you verbatim rather than being guessed at.
 
+### One answer, shown once
+
+A prose answer is streamed into the transcript as the assistant item. Two guards
+keep the same reply from appearing several times when the model answers in prose
+with no tool call (the "here is what I found" ×5 report):
+
+- **No malformed-call re-prompt for clean prose.** A prose reply is a
+  conversational answer, not a botched tool call, so the loop accepts it as
+  `ErrNoToolCall` on the first prose turn instead of re-asking with the
+  "respond with exactly ONE tool_call" corrective (which re-streamed the same
+  answer on every retry).
+- **A repeated answer stops the nudges.** The promise / confirm-finish /
+  no-edit-finish rails still get their one shot, but if the model just repeats
+  the same answer (normalized text compare), the loop stops nudging and accepts
+  it as `answered` — and the stop report drops its `Summary` when it equals the
+  already-streamed assistant item, so the reply is rendered once, not again
+  under the report.
+
 ### Assistant prose (light markdown)
 Assistant text is run through a hand-rolled *light* markdown styler (not
 glamour/CommonMark): `#`/`##`/`###` headers, `-`/`*` bullets, inline `**bold**`,

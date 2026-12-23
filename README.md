@@ -176,6 +176,7 @@ different profile with `/profile <path>`.
 | `--temperature` | `0.1` | Sampling temperature. |
 | `--verify` | _(auto-detected)_ | Override the verify command the loop runs each step (the real success signal); auto-detected from the project when unset. |
 | `--benchmark` | `false` | Automation preset: task loop, final `KLOO_RESULT_JSON`, and stable benchmark exit codes. |
+| `--events` | `false` | Emit a JSONL event stream (session header, then per-step/message/tool events, then a result line) instead of the human log. Also spelled `--mode json`. See [configuration.md](docs/configuration.md#json-event-stream---events--mode-json). |
 | `--lint` | _(auto-detected)_ | Override the fast **advisory** lint command run on edited files after each edit (see below); auto-detected from the project when unset. |
 | `--no-lint` | `false` | Disable the fast advisory lint step (lint is on by default when a linter is detected). |
 | `--new` | `false` | Start a fresh session (the default; saved sessions are no longer auto-resumed). |

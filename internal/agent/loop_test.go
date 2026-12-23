@@ -801,15 +801,17 @@ func TestLoopNoThinkReachesChatRequests(t *testing.T) {
 		}
 		_, _, _, _, err := loop.act(context.Background(), "read", []llm.Message{{Role: llm.RoleUser, Content: "read"}}, VerifyResult{}, "")
 		if !errors.Is(err, ErrNoToolCall) {
-			t.Fatalf("act err = %v, want ErrNoToolCall after retry", err)
+			t.Fatalf("act err = %v, want ErrNoToolCall", err)
 		}
-		if len(client.completeReqs) != 2 {
-			t.Fatalf("expected initial + retry requests, got %d", len(client.completeReqs))
+		// A clean prose reply is a conversational answer, not a malformed tool call:
+		// act() returns ErrNoToolCall on the FIRST prose turn instead of re-prompting
+		// it with the malformed-call corrective (which re-streamed the same answer —
+		// ISSUE-026). No-think still rides the one request that was made.
+		if len(client.completeReqs) != 1 {
+			t.Fatalf("expected 1 request (no malformed-corrective retry for prose), got %d", len(client.completeReqs))
 		}
-		for i, req := range client.completeReqs {
-			if req.ReasoningEffort != "none" {
-				t.Fatalf("no-think missing from request %d: %+v", i, req)
-			}
+		if client.completeReqs[0].ReasoningEffort != "none" {
+			t.Fatalf("no-think missing from request: %+v", client.completeReqs[0])
 		}
 	})
 }

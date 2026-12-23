@@ -169,7 +169,34 @@ func (m Model) handleReport(msg reportMsg) (tea.Model, tea.Cmd) {
 	if msg.Reason == "interrupted" {
 		return m.appendItem(interruptItem{}), nil
 	}
+	// The answer was already streamed into the transcript as the last assistant
+	// item. When the report's Summary is the same text (a salvage of the last
+	// prose, or a closing answer that restates it), rendering it again would show
+	// the reply twice — once streamed, once under the report (ISSUE-026). Drop
+	// the duplicate summary; the report still renders its note/footer.
+	if sameAsLastAssistant(m.transcript, msg.Summary) {
+		msg.Summary = ""
+		msg.SummarySalvaged = false
+	}
 	return m.appendItem(reportItem{r: msg, verbose: m.verbose}), nil
+}
+
+// sameAsLastAssistant reports whether summary duplicates the last finalized
+// assistant item's text, comparing whitespace/case-normalized forms.
+func sameAsLastAssistant(transcript []item, summary string) bool {
+	s := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(summary))), " ")
+	if s == "" {
+		return false
+	}
+	for i := len(transcript) - 1; i >= 0; i-- {
+		a, ok := transcript[i].(assistantItem)
+		if !ok || a.streaming {
+			continue
+		}
+		body := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(cleanAssistantText(a.content)))), " ")
+		return body != "" && body == s
+	}
+	return false
 }
 
 // reportItem renders a run's outcome. Two forms: the default one, which is the
