@@ -32,6 +32,7 @@ var slashCommands = []slashCommand{
 	{name: "/context", desc: "view context usage", noArg: true},
 	{name: "/session", desc: "show session info and stats", noArg: true},
 	{name: "/copy", desc: "copy the last assistant reply (like Ctrl-Y)", noArg: true},
+	{name: "/thinking", desc: "set reasoning effort: off|low|medium|high"},
 	{name: "/skills", desc: "list loaded skills", noArg: true},
 	{name: "/prompts", desc: "list loaded prompt templates", noArg: true},
 	{name: "/rename", desc: "name this session (for --resume)"},

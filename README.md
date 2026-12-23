@@ -267,7 +267,9 @@ up. **Paste an image:** `Ctrl-V` attaches the clipboard's image to your next mes
 dragging an image file onto the terminal works too.
 **Copy:** `Ctrl-Y` (or `/copy`) copies the last assistant reply to the clipboard (OSC 52,
 works over SSH); or **`Shift`+drag** for native terminal selection (the mouse-wheel
-scroll captures plain drag, so hold `Shift`). When a run stops on an error, the
+scroll captures plain drag, so hold `Shift`). **Thinking:** `/thinking off|low|medium|high`
+sets the reasoning effort for the next runs (`/thinking default` clears it; launch
+`--no-think` remains the hard off switch). When a run stops on an error, the
 report shows a plain-language reason (e.g. "Couldn't reach the model endpoint…"),
 not a bare `ERROR`.
 

@@ -133,6 +133,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashSession(), nil
 	case "/copy":
 		return m.copyLastReply()
+	case "/thinking":
+		return m.slashThinking(arg), nil
 	case "/rename":
 		return m.slashRename(arg), nil
 	case "/export":
@@ -534,6 +536,61 @@ func (m Model) slashMode(value string) Model {
 		return m.appendItem(infoItem{text: "mode: " + value})
 	default:
 		return m.appendItem(infoItem{text: "invalid mode: " + value + " (valid: auto, accept-edits, approve-each)"})
+	}
+}
+
+// thinkingLevels are the /thinking values, Pi parity: "off" maps to the "none"
+// effort, the three named levels map straight to ReasoningEffort. "" clears the
+// override (back to the backend default, which is what a fresh launch sends).
+var thinkingLevels = []string{"off", "low", "medium", "high"}
+
+// slashThinking sets the reasoning effort for subsequent runs (Pi parity for
+// /thinking [level]). With no argument it reports the current level and lists
+// the valid ones. "off" (and "none") sends reasoning_effort=none; low/medium/high
+// send that level; "default" (or "reset") clears the override. A launch
+// --no-think (NoThinkLocked) is the hard off switch and cannot be overridden here
+// — the command says so instead of silently doing nothing.
+func (m Model) slashThinking(value string) Model {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		cur := m.thinkingLabel()
+		return m.appendItem(infoItem{text: fmt.Sprintf("thinking: %s (use /thinking %s, or /thinking default to clear)", cur, strings.Join(thinkingLevels, "|"))})
+	}
+	if m.runtime.NoThinkLocked {
+		return m.appendItem(infoItem{text: "thinking: disabled for this session by --no-think (restart without the flag to change it)"})
+	}
+	switch value {
+	case "off", "none":
+		m.runtime.ReasoningEffort = "none"
+	case "low", "medium", "high":
+		m.runtime.ReasoningEffort = value
+	case "on", "default", "reset":
+		m.runtime.ReasoningEffort = ""
+	default:
+		return m.appendItem(infoItem{text: fmt.Sprintf("thinking: invalid level %q (valid: %s, default)", value, strings.Join(thinkingLevels, ", "))})
+	}
+	// The loop reads NoThink first, and withThinkingControl already maps the
+	// "none" effort to off: clearing the unlocked launch default keeps the two
+	// knobs from disagreeing (NoThinkLocked is the hard switch, handled above).
+	if !m.runtime.NoThinkLocked {
+		m.runtime.NoThink = false
+	}
+	return m.appendItem(infoItem{text: "thinking: " + m.thinkingLabel() + " — applies to the next run"})
+}
+
+// thinkingLabel is the current thinking level as shown in the header and by
+// /thinking with no argument.
+func (m Model) thinkingLabel() string {
+	switch {
+	case m.runtime.NoThinkLocked || m.runtime.NoThink:
+		return "off"
+	case m.runtime.ReasoningEffort != "":
+		if m.runtime.ReasoningEffort == "none" {
+			return "off"
+		}
+		return m.runtime.ReasoningEffort
+	default:
+		return "default"
 	}
 }
 

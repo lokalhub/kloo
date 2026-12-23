@@ -279,6 +279,9 @@ func (m Model) renderHeader() string {
 		modelLabel = s.provider + "/" + modelLabel
 	}
 	lead := "kloo " + displayVersion(m.version) + "  " + modelLabel
+	if lvl := m.thinkingLabel(); lvl != "default" {
+		lead += " · thinking " + lvl
+	}
 	if m.verbose && s.effort != "" {
 		lead += " · " + s.effort
 	}
