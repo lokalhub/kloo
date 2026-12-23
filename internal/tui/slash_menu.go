@@ -5,6 +5,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/lokalhub/kloo/internal/prompts"
 )
 
 // slashCommand is one selectable entry in the inline slash-command menu. noArg
@@ -28,7 +30,36 @@ var slashCommands = []slashCommand{
 	{name: "/verbose", desc: "show/hide kloo's own counters", noArg: true},
 	{name: "/context", desc: "view context usage", noArg: true},
 	{name: "/skills", desc: "list loaded skills", noArg: true},
+	{name: "/prompts", desc: "list loaded prompt templates", noArg: true},
 	{name: "/rename", desc: "name this session (for --resume)"},
+	{name: "/help", desc: "list commands and prompts", noArg: true},
+}
+
+// promptMenuCommands renders the loaded prompt templates as menu entries: each
+// is /<name> with its argument-hint and description. Kept after the built-ins
+// so a template can never shadow a built-in command in the menu or dispatch.
+func promptMenuCommands(ps []prompts.Prompt) []slashCommand {
+	sorted := prompts.Sorted(ps)
+	out := make([]slashCommand, 0, len(sorted))
+	for _, p := range sorted {
+		desc := p.Description
+		if p.ArgumentHint != "" {
+			desc = strings.TrimSpace(p.ArgumentHint + " — " + desc)
+		}
+		if desc == "" {
+			desc = "prompt template"
+		}
+		out = append(out, slashCommand{name: "/" + p.Name, desc: desc})
+	}
+	return out
+}
+
+// allSlashCommands is the built-in catalogue plus the loaded prompt templates.
+func (m Model) allSlashCommands() []slashCommand {
+	out := make([]slashCommand, 0, len(slashCommands)+len(m.prompts))
+	out = append(out, slashCommands...)
+	out = append(out, promptMenuCommands(m.prompts)...)
+	return out
 }
 
 // slashMenu is the lightweight inline command menu shown above the input while
@@ -42,10 +73,17 @@ type slashMenu struct {
 
 // filterSlashCommands returns the commands whose name (sans leading "/") has the
 // typed text as a case-insensitive prefix. An empty filter matches all.
-func filterSlashCommands(filter string) []slashCommand {
+func filterSlashCommands(filter string, cmds ...[]slashCommand) []slashCommand {
 	filter = strings.ToLower(filter)
+	var all []slashCommand
+	for _, group := range cmds {
+		all = append(all, group...)
+	}
+	if len(cmds) == 0 {
+		all = slashCommands
+	}
 	var out []slashCommand
-	for _, c := range slashCommands {
+	for _, c := range all {
 		if strings.HasPrefix(strings.TrimPrefix(c.name, "/"), filter) {
 			out = append(out, c)
 		}
@@ -63,7 +101,7 @@ func (m Model) syncSlashMenu() Model {
 		m.menu = nil
 		return m
 	}
-	items := filterSlashCommands(v[1:])
+	items := filterSlashCommands(v[1:], m.allSlashCommands())
 	if len(items) == 0 {
 		m.menu = nil
 		return m

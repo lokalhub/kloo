@@ -217,6 +217,11 @@ hint from overlapping even at 80×24.
   subsequent runs. It never writes to disk, preserves your launch flags, keeps the
   current runtime if the file fails to load, and prints a redacted confirmation
   (never the API key). See **[profiles.md](profiles.md)**.
+- `/skills`, `/prompts`, `/help` — list loaded skills, prompt templates, and all
+  commands (including prompt templates as `/<name>`). Prompt templates are `.md`
+  files in `~/.kloo/prompts/` or `<cwd>/.kloo/prompts/` that expand `$1`, `$@`,
+  `$ARGUMENTS` and `${1:-default}` into the submitted task text. See
+  **[prompts.md](prompts.md)**.
 
 ## Verifying
 

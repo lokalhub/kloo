@@ -226,6 +226,10 @@ const (
 	// EnvSkills is the comma-separated list of explicit skill paths (files or
 	// dirs) — the env rung of --skills / the profile "skills" key.
 	EnvSkills = "KLOO_SKILLS"
+
+	// EnvPrompts is the comma-separated list of explicit prompt-template paths
+	// (files or dirs) — the env rung of --prompts / the profile "prompts" key.
+	EnvPrompts = "KLOO_PROMPTS"
 )
 
 // ErrProfileParse wraps a malformed profile JSON file. A *missing* profile file
@@ -398,6 +402,11 @@ type Config struct {
 	// the default locations (~/.kloo/skills, <cwd>/.kloo/skills, .agents/skills)
 	// always runs; these are added on top.
 	Skills []string
+	// Prompts are explicit prompt-template paths (files or directories) from
+	// --prompts, KLOO_PROMPTS (comma-separated) or the profile "prompts" key.
+	// Discovery from ~/.kloo/prompts and <cwd>/.kloo/prompts always runs; these
+	// are added on top.
+	Prompts []string
 	// AllowedEnv are extra env var NAMES (--allow-env) forwarded from kloo's own
 	// environment into run_command's otherwise least-privilege env — the user-granted
 	// passthrough for a trusted deploy/CI secret (e.g. an admin password or CF token).
@@ -538,6 +547,8 @@ type Flags struct {
 	AllowedImportDirs []string
 	// Skills (--skills) are explicit skill paths. nil ⇒ unset.
 	Skills []string
+	// Prompts (--prompts) are explicit prompt-template paths. nil ⇒ unset.
+	Prompts []string
 	// AllowedEnv (--allow-env) names env vars forwarded into run_command. nil ⇒ unset.
 	AllowedEnv []string
 	// JSONSummary (--json) emits a machine-readable headless result line. nil ⇒ unset.
@@ -1255,6 +1266,11 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	} else if len(profSkills) > 0 {
 		cfg.Skills = profSkills
 	}
+	if profPrompts, err := loadPromptsProfile(profilePath); err != nil {
+		return Config{}, err
+	} else if len(profPrompts) > 0 {
+		cfg.Prompts = profPrompts
+	}
 	if mem, err := loadMemoryConfig(profilePath); err != nil {
 		return Config{}, err
 	} else if mem != nil {
@@ -1370,6 +1386,9 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	}
 	if v := strings.TrimSpace(getenv(EnvSkills)); v != "" {
 		cfg.Skills = splitCSV(v)
+	}
+	if v := strings.TrimSpace(getenv(EnvPrompts)); v != "" {
+		cfg.Prompts = splitCSV(v)
 	}
 	// Again no positivity guard: an out-of-range value is how the summary budget is
 	// switched off, so rejecting it would swallow the only way to back it out.
@@ -1521,6 +1540,9 @@ func Resolve(flags Flags, getenv func(string) string, profilePath string) (Confi
 	}
 	if flags.Skills != nil { // --skills wins over env and profile
 		cfg.Skills = splitCSV(strings.Join(flags.Skills, ","))
+	}
+	if flags.Prompts != nil { // --prompts wins over env and profile
+		cfg.Prompts = splitCSV(strings.Join(flags.Prompts, ","))
 	}
 	if flags.JSONSummary != nil {
 		cfg.JSONSummary = *flags.JSONSummary
@@ -1708,6 +1730,32 @@ func loadSkillsProfile(profilePath string) ([]string, error) {
 		return splitCSV(one), nil
 	}
 	return nil, fmt.Errorf("config: %w %s: skills must be a string or array of strings", ErrProfileParse, path)
+}
+
+// loadPromptsProfile reads the reserved top-level "prompts" key from the
+// profile: an array of paths, or a single comma-separated string. Missing ⇒ nil.
+func loadPromptsProfile(profilePath string) ([]string, error) {
+	data, path, err := readProfileFile(profilePath)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("config: %w %s: %v", ErrProfileParse, path, err)
+	}
+	body, ok := raw["prompts"]
+	if !ok {
+		return nil, nil
+	}
+	var list []string
+	if err := json.Unmarshal(body, &list); err == nil {
+		return splitCSV(strings.Join(list, ",")), nil
+	}
+	var one string
+	if err := json.Unmarshal(body, &one); err == nil {
+		return splitCSV(one), nil
+	}
+	return nil, fmt.Errorf("config: %w %s: prompts must be a string or array of strings", ErrProfileParse, path)
 }
 
 // splitCSV splits a comma-separated list, trimming blanks and dropping empties.

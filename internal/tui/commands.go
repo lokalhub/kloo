@@ -11,6 +11,7 @@ import (
 	"github.com/lokalhub/kloo/internal/agent"
 	"github.com/lokalhub/kloo/internal/config"
 	"github.com/lokalhub/kloo/internal/llm"
+	"github.com/lokalhub/kloo/internal/prompts"
 	"github.com/lokalhub/kloo/internal/skills"
 )
 
@@ -131,9 +132,21 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashCompact(), nil
 	case "/skills":
 		return m.slashSkills(), nil
-	default:
-		return m.appendItem(infoItem{text: "unknown command: " + cmd}), nil
+	case "/prompts":
+		return m.slashPrompts(), nil
+	case "/help":
+		return m.slashHelp(), nil
 	}
+
+	// /<prompt-name> [args] — a prompt template is a user-defined slash command.
+	// Dispatched only AFTER the built-in switch above, so a template named
+	// "help" or "model" can never shadow a built-in command. The rest of the
+	// line (arguments) is preserved verbatim, including line breaks.
+	if p, ok := prompts.Lookup(strings.TrimPrefix(cmd, "/"), m.prompts); ok {
+		rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), cmd))
+		return m.submitTask(prompts.Expand(p, rest))
+	}
+	return m.appendItem(infoItem{text: "unknown command: " + cmd}), nil
 }
 
 // slashSkill expands /skill:<name> [args] into the skill's <skill ...> block plus
@@ -169,6 +182,56 @@ func (m Model) slashSkills() Model {
 	}
 	for _, d := range m.skillDiags {
 		fmt.Fprintf(&b, "  warning: %s: %s (%s)\n", d.Kind, d.Message, d.Path)
+	}
+	return m.appendItem(infoItem{text: strings.TrimRight(b.String(), "\n")})
+}
+
+// slashPrompts lists the prompt templates loaded at launch: name, description,
+// argument-hint, source and path, plus any discovery warnings/collisions. With
+// none loaded it says where kloo looks, so the user knows where to drop a .md.
+func (m Model) slashPrompts() Model {
+	if len(m.prompts) == 0 && len(m.promptDiags) == 0 {
+		return m.appendItem(infoItem{text: "prompts: none loaded — add <name>.md under ~/.kloo/prompts or <cwd>/.kloo/prompts, or pass --prompts <path>"})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "prompts: %d loaded\n", len(m.prompts))
+	for _, p := range prompts.Sorted(m.prompts) {
+		line := fmt.Sprintf("  /%s (%s)", p.Name, p.Source)
+		if p.ArgumentHint != "" {
+			line += " " + p.ArgumentHint
+		}
+		if p.Description != "" {
+			line += " — " + p.Description
+		}
+		fmt.Fprintf(&b, "%s\n    %s\n", line, p.FilePath)
+	}
+	for _, d := range m.promptDiags {
+		fmt.Fprintf(&b, "  warning: %s: %s (%s)\n", d.Kind, d.Message, d.Path)
+	}
+	return m.appendItem(infoItem{text: strings.TrimRight(b.String(), "\n")})
+}
+
+// slashHelp prints the built-in command list plus the loaded prompt templates,
+// each as /<name> with its argument hint and description — the same catalogue
+// the inline slash menu shows.
+func (m Model) slashHelp() Model {
+	var b strings.Builder
+	b.WriteString("commands\n")
+	for _, c := range slashCommands {
+		fmt.Fprintf(&b, "  %s — %s\n", c.name, c.desc)
+	}
+	if len(m.prompts) > 0 {
+		b.WriteString("prompts\n")
+		for _, p := range prompts.Sorted(m.prompts) {
+			line := "  /" + p.Name
+			if p.ArgumentHint != "" {
+				line += " " + p.ArgumentHint
+			}
+			if p.Description != "" {
+				line += " — " + p.Description
+			}
+			b.WriteString(line + "\n")
+		}
 	}
 	return m.appendItem(infoItem{text: strings.TrimRight(b.String(), "\n")})
 }

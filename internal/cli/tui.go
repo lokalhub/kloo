@@ -81,6 +81,10 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 	// failing with ErrPathEscape (writes stay jailed — see WithReadAllow).
 	skillsList, skillDiags := loadSkills(cwd, cfg)
 	ws = ws.WithReadAllow(skillReadDirs(skillsList)...)
+	// Prompt templates are a TUI-only feature (Pi-style /name slash commands):
+	// discovered at launch, expanded client-side, never sent to the model until
+	// the user invokes one.
+	promptsList, promptDiags := loadPrompts(cwd, cfg)
 	reg, mcpMgr, closeMCP := wireMCP(ctx, cfg, ws, writerLogf(os.Stderr))
 	defer closeMCP()
 
@@ -242,6 +246,8 @@ func defaultLaunchTUI(cfg config.Config, baseFlags config.Flags, verifyCmd strin
 		History:       sess.Transcript, // replay prior turns on resume (empty for a fresh session)
 		Skills:        skillsList,
 		SkillDiags:    skillDiags,
+		Prompts:       promptsList,
+		PromptDiags:   promptDiags,
 	})
 	// Sessions are fresh by default, so on exit print the id (only once something
 	// was saved) so the user can pick this conversation back up with --resume.
