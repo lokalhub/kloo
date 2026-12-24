@@ -11,6 +11,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -47,6 +48,15 @@ type Model struct {
 	transcript []item
 	// streamIdx is the index of the in-progress streaming assistant item, or -1.
 	streamIdx int
+
+	// Command history for the composer (Up/Down when the slash menu is closed).
+	// history holds previously submitted lines, oldest first. histIdx is the
+	// cursor: -1 means "at the live input" (not browsing); 0..len-1 indexes
+	// history. histDraft keeps what the user had typed before starting to
+	// browse, so Down past the newest entry restores it instead of losing it.
+	history   []string
+	histIdx   int
+	histDraft string
 
 	// status-line state (status.go).
 	status statusData
@@ -303,6 +313,7 @@ func New(cfg Config) Model {
 		input:       in,
 		streamIdx:   -1,
 		userItemIdx: -1,
+		histIdx:     -1,
 		mode:        ModeAuto,
 		version:     cfg.Version,
 		modelName:   modelName,
@@ -483,6 +494,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return nm, cmd
 		}
 	}
+	// Up/Down walk the composer's command history when the slash menu is closed
+	// (shell-like: Up = older, Down = newer, past the newest restores what was
+	// typed). The menu path above still wins while it is open.
+	if m.menu == nil && (msg.Type == tea.KeyUp || msg.Type == tea.KeyDown) {
+		delta := -1
+		if msg.Type == tea.KeyDown {
+			delta = 1
+		}
+		if nm, changed := m.historyStep(delta); changed {
+			return nm, nil
+		}
+		return m, nil
+	}
 	// Interrupt / quit keys are mode-sensitive (interrupt.go).
 	if handled, nm, cmd := m.handleInterruptKeys(msg); handled {
 		return nm, cmd
@@ -541,6 +565,13 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
+	// Typing/editing after recalling a history entry leaves browsing mode: the
+	// next Up starts from the newest entry again instead of walking from a stale
+	// index over edited text.
+	if m.histIdx != -1 && msg.Type != tea.KeyUp && msg.Type != tea.KeyDown {
+		m.histIdx = -1
+		m.histDraft = ""
+	}
 	m = m.syncSlashMenu() // open/refilter/close the slash-command menu on input change
 	return m, cmd
 }
@@ -553,10 +584,68 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 	if line == "" {
 		return m, nil
 	}
+	m = m.recordHistory(line)
 	if isSlash(line) {
 		return m.runSlash(line)
 	}
 	// Route non-slash input through the task-submission seam (submitTaskMsg) —
 	// the single channel every TaskSource feeds.
 	return m, func() tea.Msg { return submitTaskMsg{task: line} }
+}
+
+// maxHistoryEntries bounds the in-memory command history (oldest dropped).
+const maxHistoryEntries = 200
+
+// recordHistory appends a submitted line to the composer history and resets the
+// browsing cursor. Consecutive duplicates are collapsed (shell-like), and a
+// blank line is ignored. Both tasks and slash commands are recorded, so Up
+// recalls "/thinking high" as well as a task prompt.
+func (m Model) recordHistory(line string) Model {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return m
+	}
+	if n := len(m.history); n == 0 || m.history[n-1] != line {
+		m.history = append(m.history, line)
+		if len(m.history) > maxHistoryEntries {
+			m.history = m.history[len(m.history)-maxHistoryEntries:]
+		}
+	}
+	m.histIdx = -1
+	m.histDraft = ""
+	return m
+}
+
+// historyStep moves the browsing cursor by delta (-1 = older, +1 = newer).
+// histIdx -1 is the live input. Moving older saves the live input in histDraft
+// the first time; moving back past the newest entry restores it. Returns the
+// model and whether the input was changed.
+func (m Model) historyStep(delta int) (Model, bool) {
+	n := len(m.history)
+	if n == 0 {
+		return m, false
+	}
+	if m.histIdx == -1 {
+		if delta > 0 {
+			return m, false // nothing newer than the live input
+		}
+		m.histDraft = m.input.Value()
+		m.histIdx = n - 1
+	} else {
+		next := m.histIdx + delta
+		if next < 0 {
+			return m, false // already at the oldest entry: stay put
+		}
+		if next >= n {
+			// Past the newest entry: back to the live draft, browsing ends.
+			m.histIdx = -1
+			m.input.SetValue(m.histDraft)
+			m.input.CursorEnd()
+			return m, true
+		}
+		m.histIdx = next
+	}
+	m.input.SetValue(m.history[m.histIdx])
+	m.input.CursorEnd()
+	return m, true
 }
