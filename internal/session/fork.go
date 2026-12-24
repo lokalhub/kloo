@@ -171,6 +171,146 @@ func NewSession(src *Session, now time.Time, id string) *Session {
 	return sess
 }
 
+// TreeNode is one session in the lineage tree a workspace's sessions form:
+// the saved metadata (id, label, fork point) plus the children branched or
+// cloned from it. It is what /tree renders — the parent/child shape that
+// ParentID/ForkAt record — with the tree rooted at the family's common
+// ancestor across all saved sessions.
+type TreeNode struct {
+	ID       string
+	Name     string
+	Label    string // the /rename name when set, else the id
+	Title    string
+	Runs     int
+	ParentID string // the session this one was branched/cloned from ("" for a root)
+	ForkAt   int    // index into the PARENT's transcript where this branch starts (0 = start/clone)
+	Current  bool
+	// Children are the sessions whose ParentID is this node's ID, oldest first.
+	Children []*TreeNode
+}
+
+// Tree builds the lineage tree of all saved sessions and returns the root
+// node of the family the current session (curID) belongs to, plus the path
+// from that root down to the current session (empty when curID is not among
+// the sessions). The current session is marked on its node.
+//
+// The root is the family's common ancestor across ALL sessions, not just the
+// topmost ancestor of curID: when the family has a single root (the normal
+// case) that root is the one shared by every branch, so /tree from any leaf
+// or sibling branch lists the whole family. Sibling branches are therefore
+// always reachable by number, never hidden because the current session sits
+// on another branch.
+//
+// A session whose parent is not in the store (deleted or hand-edited) is
+// treated as a root; a parent cycle (a corrupt or hand-edited file) is broken
+// by refusing the attachment that would close it, so a bad file can never
+// loop. The listing still prefers the root that reaches the current session:
+// when several roots exist (a cycle or an orphan next to a real tree), the
+// first root whose subtree contains curID is used, and only when none does
+// does it fall back to the first root — so a corrupt neighbour never hides the
+// family the current session is in.
+func Tree(all []*Session, curID string) (*TreeNode, []*TreeNode) {
+	byID := make(map[string]*TreeNode, len(all))
+	nodes := make([]*TreeNode, 0, len(all))
+	for _, s := range all {
+		if s == nil {
+			continue
+		}
+		n := &TreeNode{
+			ID: s.ID, Name: s.Name, Label: s.Label(), Title: s.Title,
+			Runs: s.Runs, ParentID: s.ParentID, ForkAt: s.ForkAt, Current: s.ID == curID,
+		}
+		byID[s.ID] = n
+		nodes = append(nodes, n)
+	}
+	// Refuse only the attachments that would close a cycle: walking up from
+	// the parent must not reach this node. A mutual pair (a↔b) has no valid
+	// root, so both links are refused and each stays a root of its own rather
+	// than looping. attached records the links that were actually made, so a
+	// refused link does not make either node look like someone's child.
+	attached := make(map[*TreeNode]bool, len(nodes))
+	for _, n := range nodes {
+		parent := byID[n.ParentID]
+		if parent == nil || parent == n {
+			continue
+		}
+		if reaches(parent, n, byID) {
+			continue
+		}
+		parent.Children = append(parent.Children, n)
+		attached[n] = true
+	}
+	// The roots are the nodes with no parent link in the tree: the families
+	// that have no saved ancestor (a lone root session, an orphan, a broken
+	// cycle). The family's common ancestor across ALL sessions is the first
+	// root in store order (oldest first — Store.All sorts by Created then ID),
+	// so the listing is deterministic and the whole family is always shown
+	// from any branch. Prefer a root whose subtree contains the current
+	// session so a corrupt neighbour (an orphan or cycle root that sorts
+	// first) cannot hide the family the current session is actually in.
+	var roots []*TreeNode
+	for _, n := range nodes {
+		if !attached[n] {
+			roots = append(roots, n)
+		}
+	}
+	if len(roots) == 0 {
+		return nil, nil
+	}
+	cur := byID[curID]
+	root := roots[0]
+	var path []*TreeNode
+	if cur != nil {
+		for _, r := range roots {
+			if p := findPath(r, cur); len(p) > 0 {
+				root, path = r, p
+				break
+			}
+		}
+	}
+	return root, path
+}
+
+// reaches reports whether target is reachable from start by following the
+// parent links (used to refuse an attachment that would close a cycle).
+func reaches(start, target *TreeNode, byID map[string]*TreeNode) bool {
+	seen := map[*TreeNode]bool{}
+	for n := start; n != nil && !seen[n]; n = byID[n.ParentID] {
+		if n == target {
+			return true
+		}
+		seen[n] = true
+	}
+	return false
+}
+
+// findPath returns the chain root → target in the tree, or nil if target is
+// not under root.
+func findPath(root, target *TreeNode) []*TreeNode {
+	if root == nil || target == nil {
+		return nil
+	}
+	var path []*TreeNode
+	var walk func(n *TreeNode) bool
+	walk = func(n *TreeNode) bool {
+		path = append(path, n)
+		if n == target {
+			return true
+		}
+		for _, c := range n.Children {
+			if walk(c) {
+				return true
+			}
+		}
+		path = path[:len(path)-1]
+		return false
+	}
+	if walk(root) {
+		return path
+	}
+	return nil
+}
+
 // messagesFromTranscript maps display items to the model-facing carry: user
 // items become user messages, assistant/tool items become assistant messages
 // (a one-line tool summary is what the model saw as its own turn). Empty text

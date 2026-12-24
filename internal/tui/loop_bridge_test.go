@@ -61,6 +61,10 @@ func (r *blockingRunner) NewSession() (string, error) { return "", nil }
 
 func (r *blockingRunner) SessionInfo() (SessionInfo, bool) { return SessionInfo{}, false }
 
+func (r *blockingRunner) Tree() (*session.TreeNode, []*session.TreeNode) { return nil, nil }
+
+func (r *blockingRunner) SwitchSession(string) (string, error) { return "", nil }
+
 // recordingRunner captures the model passed to Start (over a channel so the test
 // can read it without racing the run goroutine).
 type recordingRunner struct{ got chan string }
@@ -98,6 +102,10 @@ func (r *recordingRunner) SessionTranscript() []session.DisplayItem { return nil
 func (r *recordingRunner) NewSession() (string, error) { return "", nil }
 
 func (r *recordingRunner) SessionInfo() (SessionInfo, bool) { return SessionInfo{}, false }
+
+func (r *recordingRunner) Tree() (*session.TreeNode, []*session.TreeNode) { return nil, nil }
+
+func (r *recordingRunner) SwitchSession(string) (string, error) { return "", nil }
 
 type runtimeClient struct {
 	endpoint string

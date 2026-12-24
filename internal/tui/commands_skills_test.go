@@ -48,6 +48,10 @@ func (r *taskRecorder) NewSession() (string, error) { return "", nil }
 
 func (r *taskRecorder) SessionInfo() (SessionInfo, bool) { return SessionInfo{}, false }
 
+func (r taskRecorder) Tree() (*session.TreeNode, []*session.TreeNode) { return nil, nil }
+
+func (r taskRecorder) SwitchSession(string) (string, error) { return "", nil }
+
 func writeTUISkill(t *testing.T, dir, name, content string) skills.Skill {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {

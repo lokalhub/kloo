@@ -145,6 +145,8 @@ func (m Model) runSlash(line string) (tea.Model, tea.Cmd) {
 		return m.slashFork(arg), nil
 	case "/new":
 		return m.slashNew(), nil
+	case "/tree":
+		return m.slashTree(arg), nil
 	case "/compact":
 		return m.slashCompact(), nil
 	case "/skills":

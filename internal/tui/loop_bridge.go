@@ -316,6 +316,53 @@ func formatSessionTime(t time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
+// Tree returns the saved session lineage for /tree: the tree rooted at the
+// family's common ancestor across all saved sessions (nil when no store or no
+// saved sessions), and the path from that root down to the current session.
+// The root is the one shared by every branch, so a sibling branch stays
+// listed and reachable by number from any leaf. A store with only the current
+// session still yields a one-node tree. It is a pure read — the session files
+// are not modified.
+func (r *LoopRunner) Tree() (*session.TreeNode, []*session.TreeNode) {
+	if r == nil || r.store == nil {
+		return nil, nil
+	}
+	all, err := r.store.All()
+	if err != nil || len(all) == 0 {
+		return nil, nil
+	}
+	rootID := ""
+	if r.sess != nil {
+		rootID = r.sess.ID
+	}
+	return session.Tree(all, rootID)
+}
+
+// SwitchSession makes the saved session named by nameOrID (an id or a /rename
+// name) the current one — the /tree navigation step. The session is loaded
+// from the store, its transcript and carried history become the runner's (the
+// loop's SessionHistory is re-seeded, the last-run memo and per-session token
+// spend are cleared exactly as on a fork/clone), so the next run persists to
+// the session switched to and the one left behind is untouched. Refused while
+// a run is active by the caller. Returns the label now in effect.
+func (r *LoopRunner) SwitchSession(nameOrID string) (string, error) {
+	if r == nil || r.sess == nil {
+		return "", fmt.Errorf("no session attached — nothing to switch to")
+	}
+	if r.store == nil {
+		return "", fmt.Errorf("no session store attached — cannot switch sessions")
+	}
+	target, err := r.store.Resolve(nameOrID)
+	if err != nil {
+		return "", err
+	}
+	if target.ID == r.sess.ID {
+		return target.Label(), nil
+	}
+	r.adoptSession(target)
+	return target.Label(), nil
+}
+
 // ForkPoints lists the current session's user messages as /fork branch points.
 func (r *LoopRunner) ForkPoints() []session.ForkPoint {
 	if r == nil || r.sess == nil {

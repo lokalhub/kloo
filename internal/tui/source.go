@@ -147,4 +147,16 @@ type Runner interface {
 	// and transcript counts, and the token spend measured so far. It is a pure
 	// read (no I/O, no mutation); ok is false when no session is attached.
 	SessionInfo() (info SessionInfo, ok bool)
+
+	// Tree returns the saved session lineage for /tree: the tree rooted at the
+	// family's common ancestor across all saved sessions, and the path from
+	// that root down to the current session (marked wherever it sits in the
+	// family). nil when no store or no saved sessions exist.
+	Tree() (root *session.TreeNode, path []*session.TreeNode)
+
+	// SwitchSession loads the saved session named by nameOrID (id or /rename
+	// name) and makes it the current one — the /tree navigation step. Returns
+	// the label now in effect. An unknown session is an error and leaves the
+	// current session in place.
+	SwitchSession(nameOrID string) (string, error)
 }
