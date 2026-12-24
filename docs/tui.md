@@ -124,6 +124,13 @@ selections, or where OSC 52 isn't supported, hold **`Shift`** while click-draggi
 that bypasses kloo's mouse capture (which the wheel-scroll needs) and uses the
 terminal's native selection + copy.
 
+### Command history
+**`Up`** recalls previously submitted lines (tasks and slash commands) from the
+newest backwards; **`Down`** walks forward again, and past the newest restores
+what you had typed before browsing. Consecutive duplicates are collapsed and the
+history is bounded (200 entries). While the slash-command menu is open, `Up`/`Down`
+navigate the menu instead — the menu always wins.
+
 ### Pasting an image
 **`Ctrl-V`** attaches the image on your system clipboard to the next message. It
 needs its own key because a terminal sends **no paste event at all** when the
