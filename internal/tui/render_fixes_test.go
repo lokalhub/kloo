@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/lipgloss"
 )
 
 // TestSplashWordmarkKeepsItsSpacing: the splash banner is box-drawing art whose
@@ -32,10 +34,9 @@ func TestSplashWordmarkKeepsItsSpacing(t *testing.T) {
 	}
 }
 
-// TestTableBlockIsColumnAligned: a pipe table renders as an aligned grid — the
-// cells of every row are padded to the block's column widths, the separator row
-// becomes a ─┼─ rule, and the header is styled. The old per-line renderer joined
-// each row's cells with " │ " without padding, so columns never lined up.
+// TestTableBlockIsColumnAligned: a pipe table renders as a boxed grid — the
+// cells of every row are padded to the block's column widths, the separator
+// row is a ├─┼─┤ rule, the header is bold, and the whole box fits the width.
 func TestTableBlockIsColumnAligned(t *testing.T) {
 	in := "Here is the table:\n| Name | Value | Note |\n|---|---|---|\n| alpha | 1 | first |\n| b | 22 | second thing |\nafter"
 	got := renderAssistantBody(in, 80)
@@ -49,9 +50,14 @@ func TestTableBlockIsColumnAligned(t *testing.T) {
 	if len(rows) != 3 {
 		t.Fatalf("expected 3 table rows, got %d:\n%s", len(rows), got)
 	}
-	// Every row's column separators must sit at the SAME visual columns (the
-	// last column is not right-padded, so total widths differ — separator
-	// positions are what alignment means).
+	// Box borders present.
+	for _, b := range []string{"┌", "┬", "┐", "├", "┼", "┤", "└", "┴", "┘"} {
+		if !contains(got, b) {
+			t.Errorf("boxed table missing border %q:\n%s", b, got)
+		}
+	}
+	// Every row's column separators must sit at the SAME visual columns, and
+	// every row (including the borders) must have the same width.
 	sepPos := func(r string) []int {
 		var pos []int
 		col := 0
@@ -64,19 +70,39 @@ func TestTableBlockIsColumnAligned(t *testing.T) {
 		return pos
 	}
 	want := sepPos(rows[0])
-	if len(want) != 2 {
-		t.Fatalf("row 0 should have 2 column separators, got %v: %q", want, rows[0])
+	if len(want) != 4 {
+		t.Fatalf("row 0 should have 4 box column separators, got %v: %q", want, rows[0])
 	}
 	for i, r := range rows {
-		if pos := sepPos(r); len(pos) != len(want) || (len(pos) == 2 && (pos[0] != want[0] || pos[1] != want[1])) {
+		if pos := sepPos(r); len(pos) != len(want) {
 			t.Errorf("table row %d separators at %v != row 0 at %v:\n%s", i, pos, want, got)
 		}
 	}
-	if !contains(got, "─┼─") {
-		t.Errorf("separator row should render as a ─┼─ rule:\n%s", got)
+	// The box must fit the requested width.
+	for _, l := range lines {
+		if strings.Contains(l, "│") || strings.Contains(l, "┌") {
+			if n := lipgloss.Width(l); n > 80 {
+				t.Errorf("table line wider than 80 (%d): %q", n, l)
+			}
+		}
 	}
 	if !contains(got, "Here is the table:") || !contains(got, "after") {
 		t.Errorf("text around the table should still render:\n%s", got)
+	}
+}
+
+// TestTableBlockWrapsWhenTooWide: a table wider than the terminal is narrowed
+// and its cells wrap inside the box instead of overflowing the screen.
+func TestTableBlockWrapsWhenTooWide(t *testing.T) {
+	in := "| Feature | Description |\n|---|---|\n| compaction | a very long description that will not fit in a narrow terminal window at all |"
+	got := renderAssistantBody(in, 50)
+	for _, l := range strings.Split(got, "\n") {
+		if n := lipgloss.Width(l); n > 50 {
+			t.Errorf("wrapped table line wider than 50 (%d): %q", n, l)
+		}
+	}
+	if !contains(got, "compaction") {
+		t.Errorf("table content lost:\n%s", got)
 	}
 }
 

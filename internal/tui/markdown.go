@@ -48,7 +48,7 @@ func stylizeMarkdown(wrapped string) string {
 		// the block's column widths). A single row with no separator is not a
 		// table — it falls through to the per-line path.
 		if rows, next := tableBlock(lines, i); rows != nil {
-			out = append(out, renderTableBlock(rows)...)
+			out = append(out, renderTableBlock(rows, 0)...)
 			i = next - 1
 			continue
 		}
@@ -79,7 +79,7 @@ func renderAssistantBody(body string, width int) string {
 			continue
 		}
 		if rows, next := tableBlock(lines, i); rows != nil {
-			out = append(out, renderTableBlock(rows)...)
+			out = append(out, renderTableBlock(rows, width)...)
 			i = next - 1
 			continue
 		}
@@ -160,11 +160,20 @@ func mustTableCells(line string) []string {
 	return cells
 }
 
-// renderTableBlock renders a pipe-table block with aligned columns: every cell
-// is padded to its column's widest cell, the separator row becomes a `─┼─`
-// rule, and the header row is bold. Column widths are computed on PLAIN text
-// (markers stripped) so ANSI escapes never skew the alignment.
-func renderTableBlock(rows []tableLine) []string {
+// renderTableBlock renders a pipe-table block as a boxed grid that fits the
+// terminal width:
+//
+//	┌──────────┬─────────────┬──────────┐
+//	│ Feature  │ What it is  │ Command  │
+//	├──────────┼─────────────┼──────────┤
+//	│ Skills   │ SKILL.md    │ /skills  │
+//	└──────────┴─────────────┴──────────┘
+//
+// Column widths come from the plain (marker-stripped) text so ANSI escapes never
+// skew the padding; the header row is bold. When the natural width exceeds the
+// terminal, the widest columns are narrowed and their cell text is WRAPPED inside
+// the cell (multi-line rows) rather than overflowing the screen.
+func renderTableBlock(rows []tableLine, width int) []string {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -174,7 +183,11 @@ func renderTableBlock(rows []tableLine) []string {
 			cols = len(r.cells)
 		}
 	}
-	// widths from plain (marker-free) text so ANSI escapes do not skew padding.
+	if cols == 0 {
+		return nil
+	}
+
+	// Natural column widths (plain text, markers stripped).
 	widths := make([]int, cols)
 	for _, r := range rows {
 		if r.sep {
@@ -186,10 +199,99 @@ func renderTableBlock(rows []tableLine) []string {
 			}
 		}
 	}
+	for c := range widths {
+		if widths[c] < 1 {
+			widths[c] = 1
+		}
+	}
+
+	// Fit to width: the box is 1+1 border/pad per column plus (cols-1) separators,
+	// so the cells share width - (3*cols+1) content columns.
+	if width > 0 {
+		budget := width - (3*cols + 1)
+		if budget < cols { // too narrow for a box — fall back to plain columns
+			return renderTablePlain(rows, cols, widths)
+		}
+		if total := sumInts(widths); total > budget {
+			widths = shrinkColumns(widths, budget)
+		}
+	}
+
+	out := make([]string, 0, len(rows)+3)
+	out = append(out, mdTableBorder(widths, "┌", "┬", "┐"))
+	for ri, r := range rows {
+		if r.sep {
+			out = append(out, mdTableBorder(widths, "├", "┼", "┤"))
+			continue
+		}
+		cells := make([]string, cols)
+		for c := 0; c < cols; c++ {
+			if c < len(r.cells) {
+				cells[c] = r.cells[c]
+			}
+		}
+		styled := make([]string, cols)
+		for c := 0; c < cols; c++ {
+			styled[c] = applyInline(cells[c])
+			if ri == 0 {
+				styled[c] = mdTableHeader.Render(styled[c])
+			}
+		}
+		// Wrap each cell to its column width; the row is as tall as the tallest cell.
+		wrapped := make([][]string, cols)
+		for c := 0; c < cols; c++ {
+			wrapped[c] = wrapCell(styled[c], widths[c])
+		}
+		rowH := 1
+		for c := 0; c < cols; c++ {
+			if len(wrapped[c]) > rowH {
+				rowH = len(wrapped[c])
+			}
+		}
+		for line := 0; line < rowH; line++ {
+			var b strings.Builder
+			b.WriteString(mdTable.Render("│"))
+			for c := 0; c < cols; c++ {
+				seg := ""
+				if line < len(wrapped[c]) {
+					seg = wrapped[c][line]
+				}
+				pad := widths[c] - lipgloss.Width(seg)
+				if pad < 0 {
+					pad = 0
+				}
+				b.WriteString(" ")
+				b.WriteString(seg)
+				b.WriteString(strings.Repeat(" ", pad+1))
+				b.WriteString(mdTable.Render("│"))
+			}
+			out = append(out, b.String())
+		}
+	}
+	out = append(out, mdTableBorder(widths, "└", "┴", "┘"))
+	return out
+}
+
+// mdTableBorder draws a horizontal box rule with the given corner/tee glyphs.
+func mdTableBorder(widths []int, left, mid, right string) string {
+	var b strings.Builder
+	b.WriteString(mdTable.Render(left))
+	for i, w := range widths {
+		b.WriteString(mdTable.Render(strings.Repeat("─", w+2)))
+		if i < len(widths)-1 {
+			b.WriteString(mdTable.Render(mid))
+		}
+	}
+	b.WriteString(mdTable.Render(right))
+	return b.String()
+}
+
+// renderTablePlain is the fallback when the terminal is too narrow for a boxed
+// table: plain aligned columns without borders.
+func renderTablePlain(rows []tableLine, cols int, widths []int) []string {
 	out := make([]string, 0, len(rows))
 	for ri, r := range rows {
 		if r.sep {
-			// ─┼─ between the header and the body.
 			parts := make([]string, cols)
 			for c := range parts {
 				parts[c] = strings.Repeat("─", widths[c])
@@ -216,6 +318,51 @@ func renderTableBlock(rows []tableLine) []string {
 		out = append(out, strings.TrimRight(" "+strings.Join(parts, " │ "), " "))
 	}
 	return out
+}
+
+func sumInts(xs []int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+// shrinkColumns reduces the widest columns until the total fits budget, keeping
+// every column at least 4 wide (a narrow column is unreadable).
+func shrinkColumns(widths []int, budget int) []int {
+	out := append([]int(nil), widths...)
+	for sumInts(out) > budget {
+		wi := 0
+		for i := range out {
+			if out[i] > out[wi] {
+				wi = i
+			}
+		}
+		if out[wi] <= 4 {
+			break // cannot shrink further
+		}
+		out[wi]--
+	}
+	return out
+}
+
+// wrapCell wraps one already-styled cell to w columns at word boundaries. ANSI
+// styling is preserved because wrapping happens per visual line on the styled
+// string only when it is plain (the caller styles before wrapping; lipgloss
+// Width ignores escapes so padding stays right).
+func wrapCell(s string, w int) []string {
+	if w < 1 {
+		w = 1
+	}
+	if lipgloss.Width(s) <= w {
+		return []string{s}
+	}
+	lines := strings.Split(wrapLines(s, w), "\n")
+	if len(lines) == 0 {
+		return []string{""}
+	}
+	return lines
 }
 
 // styleMarkdownLine classifies a single line (header / rule / quote / bullet /
